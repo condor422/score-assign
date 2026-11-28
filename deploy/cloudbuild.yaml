@@ -23,7 +23,10 @@ steps:
     entrypoint: bash
     args:
       - -c
-      - npm ci && npm run lint && npm run typecheck && npm test
+      # mongodb-memory-server's mongod links against libcurl, which node:20-slim lacks.
+      - >-
+        apt-get update && apt-get install -y --no-install-recommends libcurl4 &&
+        npm ci && npm run lint && npm run typecheck && npm test
 
   - id: build-api
     name: gcr.io/cloud-builders/docker
