@@ -30,4 +30,5 @@ jobs:
         run: |
           gcloud builds submit \
             --config deploy/cloudbuild.yaml \
+            --gcs-source-staging-dir=gs://${{ vars.GCP_PROJECT_ID }}-build-src/source \
             --substitutions=_REGION=${{ vars.GCP_REGION }},_API_ORIGIN=https://api.scoreassign.com,SHORT_SHA=${GITHUB_SHA::7}

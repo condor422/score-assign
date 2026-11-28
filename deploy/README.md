@@ -16,6 +16,10 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 
 gcloud artifacts repositories create score-assign \
   --repository-format=docker --location="$REGION"
+
+# Source staging bucket for CI builds (keeps deploy access off other buckets)
+gcloud storage buckets create gs://"$PROJECT_ID"-build-src \
+  --location="$REGION" --uniform-bucket-level-access
 ```
 
 ### Secrets
@@ -78,18 +82,25 @@ The deploy service account needs at least:
 - `roles/artifactregistry.writer` — push images
 - `roles/iam.serviceAccountUser` — act as the Cloud Build and Cloud Run runtime service accounts
 - `roles/serviceusage.serviceUsageConsumer` — use the project's enabled APIs
-- `roles/storage.admin` — upload the source archive to the `<project>_cloudbuild` staging bucket (and create it on first run)
 - `roles/logging.viewer` — stream build logs back to the workflow (`logging: CLOUD_LOGGING_ONLY`)
 
 ```bash
 SA=score-assign-deployer@"$PROJECT_ID".iam.gserviceaccount.com
 for role in roles/cloudbuild.builds.editor roles/run.admin \
   roles/artifactregistry.writer roles/iam.serviceAccountUser \
-  roles/serviceusage.serviceUsageConsumer roles/storage.admin \
-  roles/logging.viewer; do
+  roles/serviceusage.serviceUsageConsumer roles/logging.viewer; do
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:$SA" --role="$role"
 done
+```
+
+The workflow stages source in `gs://<project>-build-src` (via
+`--gcs-source-staging-dir`) rather than the default `<project>_cloudbuild`
+bucket. Grant storage on that bucket only, never project-wide:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://"$PROJECT_ID"-build-src \
+  --member="serviceAccount:$SA" --role=roles/storage.admin
 ```
 
 The deploy service account only *submits* the build. The steps in
@@ -103,6 +114,7 @@ older ones use `<number>@cloudbuild.gserviceaccount.com`. Check under
 - `roles/run.admin` — deploy services and set `--allow-unauthenticated`
 - `roles/iam.serviceAccountUser` — deploy as the Cloud Run runtime service account
 - `roles/logging.logWriter` — write build logs (`logging: CLOUD_LOGGING_ONLY`)
+- `roles/storage.objectViewer` on `gs://<project>-build-src` only — fetch the staged source
 
 ```bash
 PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
@@ -112,6 +124,8 @@ for role in roles/artifactregistry.writer roles/run.admin \
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:$BUILD_SA" --role="$role"
 done
+gcloud storage buckets add-iam-policy-binding gs://"$PROJECT_ID"-build-src \
+  --member="serviceAccount:$BUILD_SA" --role=roles/storage.objectViewer
 ```
 
 ## DNS
