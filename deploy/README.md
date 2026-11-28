@@ -92,6 +92,28 @@ for role in roles/cloudbuild.builds.editor roles/run.admin \
 done
 ```
 
+The deploy service account only *submits* the build. The steps in
+`cloudbuild.yaml` (push images, `gcloud run deploy`) run as Cloud Build's own
+service account, which needs its own grants. Newer projects use the Compute
+Engine default account (`<number>-compute@developer.gserviceaccount.com`);
+older ones use `<number>@cloudbuild.gserviceaccount.com`. Check under
+**Cloud Build → Settings**.
+
+- `roles/artifactregistry.writer` — push the `api` and `web` images
+- `roles/run.admin` — deploy services and set `--allow-unauthenticated`
+- `roles/iam.serviceAccountUser` — deploy as the Cloud Run runtime service account
+- `roles/logging.logWriter` — write build logs (`logging: CLOUD_LOGGING_ONLY`)
+
+```bash
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+BUILD_SA="$PROJECT_NUMBER"-compute@developer.gserviceaccount.com  # or "$PROJECT_NUMBER"@cloudbuild.gserviceaccount.com
+for role in roles/artifactregistry.writer roles/run.admin \
+  roles/iam.serviceAccountUser roles/logging.logWriter; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$BUILD_SA" --role="$role"
+done
+```
+
 ## DNS
 
 Tenant workspaces live at `<slug>.scoreassign.com`, so a wildcard record is
