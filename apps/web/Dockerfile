@@ -16,4 +16,6 @@ FROM nginx:1.27-alpine AS runtime
 COPY apps/web/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 ENV PORT=8080
+# Exposes the container's DNS servers as NGINX_LOCAL_RESOLVERS for nginx.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 EXPOSE 8080
