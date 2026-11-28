@@ -32,4 +32,6 @@ COPY --from=build /app/apps/api/dist apps/api/dist
 USER node
 # Cloud Run injects PORT; config defaults to 8080 to match.
 EXPOSE 8080
-CMD ["node", "apps/api/dist/server.js"]
+# The shared package resolves to its TypeScript source by default (for tsx,
+# vitest and vite); the "dist" condition selects the compiled output.
+CMD ["node", "--conditions=dist", "apps/api/dist/server.js"]
