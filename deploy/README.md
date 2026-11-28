@@ -32,8 +32,19 @@ openssl rand -base64 48 | tr -d '\n' | gcloud secrets create jwt-access-secret -
 openssl rand -base64 48 | tr -d '\n' | gcloud secrets create jwt-refresh-secret --data-file=-
 ```
 
-Grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor`
-on each.
+Both Cloud Run services run as a dedicated `score-assign-run` service account
+(`_RUN_SA` in `cloudbuild.yaml`), which needs `roles/secretmanager.secretAccessor`
+on each secret:
+
+```bash
+gcloud iam service-accounts create score-assign-run \
+  --display-name="score-assign Cloud Run runtime"
+RUN_SA=score-assign-run@"$PROJECT_ID".iam.gserviceaccount.com
+for s in mongodb-uri jwt-access-secret jwt-refresh-secret; do
+  gcloud secrets add-iam-policy-binding "$s" \
+    --member="serviceAccount:$RUN_SA" --role=roles/secretmanager.secretAccessor
+done
+```
 
 ### MongoDB
 
