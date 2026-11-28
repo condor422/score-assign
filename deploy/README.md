@@ -46,6 +46,46 @@ gcloud builds submit --config deploy/cloudbuild.yaml \
   --substitutions=_REGION="$REGION",_API_ORIGIN=https://api.scoreassign.com
 ```
 
+## CI deploys
+
+`.github/workflows/deploy.yml` runs the same `gcloud builds submit` command on
+every push to `main` and on manual `workflow_dispatch`. Cloud Build runs lint,
+typecheck and tests, builds both images, and deploys `score-assign-api` and
+`score-assign-web`.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `GCP_SA_KEY` | Actions secret | JSON key of the deploy service account |
+| `GCP_PROJECT_ID` | Actions variable | GCP project ID |
+| `GCP_REGION` | Actions variable | Cloud Run / Artifact Registry region (e.g. `us-west1`) |
+
+```bash
+gh secret set GCP_SA_KEY --repo condor422/score-assign < key.json
+gh variable set GCP_PROJECT_ID --repo condor422/score-assign --body "$PROJECT_ID"
+gh variable set GCP_REGION --repo condor422/score-assign --body "$REGION"
+```
+
+Or add them under **Settings → Secrets and variables → Actions**. Delete the
+local `key.json` afterwards; never commit it.
+
+The deploy service account needs at least:
+
+- `roles/cloudbuild.builds.editor` — submit builds
+- `roles/run.admin` — deploy Cloud Run services
+- `roles/artifactregistry.writer` — push images
+- `roles/iam.serviceAccountUser` — act as the Cloud Build and Cloud Run runtime service accounts
+- `roles/serviceusage.serviceUsageConsumer` — use the project's enabled APIs
+
+```bash
+SA=score-assign-deployer@"$PROJECT_ID".iam.gserviceaccount.com
+for role in roles/cloudbuild.builds.editor roles/run.admin \
+  roles/artifactregistry.writer roles/iam.serviceAccountUser \
+  roles/serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$SA" --role="$role"
+done
+```
+
 ## DNS
 
 Tenant workspaces live at `<slug>.scoreassign.com`, so a wildcard record is
