@@ -78,12 +78,15 @@ The deploy service account needs at least:
 - `roles/artifactregistry.writer` — push images
 - `roles/iam.serviceAccountUser` — act as the Cloud Build and Cloud Run runtime service accounts
 - `roles/serviceusage.serviceUsageConsumer` — use the project's enabled APIs
+- `roles/storage.admin` — upload the source archive to the `<project>_cloudbuild` staging bucket (and create it on first run)
+- `roles/logging.viewer` — stream build logs back to the workflow (`logging: CLOUD_LOGGING_ONLY`)
 
 ```bash
 SA=score-assign-deployer@"$PROJECT_ID".iam.gserviceaccount.com
 for role in roles/cloudbuild.builds.editor roles/run.admin \
   roles/artifactregistry.writer roles/iam.serviceAccountUser \
-  roles/serviceusage.serviceUsageConsumer; do
+  roles/serviceusage.serviceUsageConsumer roles/storage.admin \
+  roles/logging.viewer; do
   gcloud projects add-iam-policy-binding "$PROJECT_ID" \
     --member="serviceAccount:$SA" --role="$role"
 done
