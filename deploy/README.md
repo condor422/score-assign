@@ -16,6 +16,10 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 
 gcloud artifacts repositories create score-assign \
   --repository-format=docker --location="$REGION"
+
+# Source staging bucket for CI builds (keeps deploy access off other buckets)
+gcloud storage buckets create gs://"$PROJECT_ID"-build-src \
+  --location="$REGION" --uniform-bucket-level-access
 ```
 
 ### Secrets
@@ -28,8 +32,19 @@ openssl rand -base64 48 | tr -d '\n' | gcloud secrets create jwt-access-secret -
 openssl rand -base64 48 | tr -d '\n' | gcloud secrets create jwt-refresh-secret --data-file=-
 ```
 
-Grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor`
-on each.
+Both Cloud Run services run as a dedicated `score-assign-run` service account
+(`_RUN_SA` in `cloudbuild.yaml`), which needs `roles/secretmanager.secretAccessor`
+on each secret:
+
+```bash
+gcloud iam service-accounts create score-assign-run \
+  --display-name="score-assign Cloud Run runtime"
+RUN_SA=score-assign-run@"$PROJECT_ID".iam.gserviceaccount.com
+for s in mongodb-uri jwt-access-secret jwt-refresh-secret; do
+  gcloud secrets add-iam-policy-binding "$s" \
+    --member="serviceAccount:$RUN_SA" --role=roles/secretmanager.secretAccessor
+done
+```
 
 ### MongoDB
 
@@ -43,7 +58,85 @@ a VPC connector with a static NAT IP, then allowlisting that IP in Atlas.
 
 ```bash
 gcloud builds submit --config deploy/cloudbuild.yaml \
-  --substitutions=_REGION="$REGION",_API_ORIGIN=https://api.scoreassign.com
+  --substitutions=_REGION="$REGION",_API_ORIGIN=https://api.scoreassign.com,SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+```
+
+`SHORT_SHA` is only filled in automatically for trigger-based builds, so pass it
+explicitly; it tags both images.
+
+## CI deploys
+
+`.github/workflows/deploy.yml` runs the same `gcloud builds submit` command on
+every push to `main` and on manual `workflow_dispatch`. Cloud Build runs lint,
+typecheck and tests, builds both images, and deploys `score-assign-api` and
+`score-assign-web`.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `GCP_SA_KEY` | Actions secret | JSON key of the deploy service account |
+| `GCP_PROJECT_ID` | Actions variable | GCP project ID |
+| `GCP_REGION` | Actions variable | Cloud Run / Artifact Registry region (e.g. `us-west1`) |
+
+```bash
+gh secret set GCP_SA_KEY --repo condor422/score-assign < key.json
+gh variable set GCP_PROJECT_ID --repo condor422/score-assign --body "$PROJECT_ID"
+gh variable set GCP_REGION --repo condor422/score-assign --body "$REGION"
+```
+
+Or add them under **Settings → Secrets and variables → Actions**. Delete the
+local `key.json` afterwards; never commit it.
+
+The deploy service account needs at least:
+
+- `roles/cloudbuild.builds.editor` — submit builds
+- `roles/run.admin` — deploy Cloud Run services
+- `roles/artifactregistry.writer` — push images
+- `roles/iam.serviceAccountUser` — act as the Cloud Build and Cloud Run runtime service accounts
+- `roles/serviceusage.serviceUsageConsumer` — use the project's enabled APIs
+- `roles/logging.viewer` — stream build logs back to the workflow (`logging: CLOUD_LOGGING_ONLY`)
+
+```bash
+SA=score-assign-deployer@"$PROJECT_ID".iam.gserviceaccount.com
+for role in roles/cloudbuild.builds.editor roles/run.admin \
+  roles/artifactregistry.writer roles/iam.serviceAccountUser \
+  roles/serviceusage.serviceUsageConsumer roles/logging.viewer; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$SA" --role="$role"
+done
+```
+
+The workflow stages source in `gs://<project>-build-src` (via
+`--gcs-source-staging-dir`) rather than the default `<project>_cloudbuild`
+bucket. Grant storage on that bucket only, never project-wide:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://"$PROJECT_ID"-build-src \
+  --member="serviceAccount:$SA" --role=roles/storage.admin
+```
+
+The deploy service account only *submits* the build. The steps in
+`cloudbuild.yaml` (push images, `gcloud run deploy`) run as Cloud Build's own
+service account, which needs its own grants. Which account that is depends on
+the project (the Compute Engine default account if the Compute API is enabled,
+otherwise `<number>@cloudbuild.gserviceaccount.com`), so look it up rather than
+guessing; it is also shown under **Cloud Build → Settings**.
+
+- `roles/artifactregistry.writer` — push the `api` and `web` images
+- `roles/run.admin` — deploy services and set `--allow-unauthenticated`
+- `roles/iam.serviceAccountUser` — deploy as the Cloud Run runtime service account
+- `roles/logging.logWriter` — write build logs (`logging: CLOUD_LOGGING_ONLY`)
+- `roles/storage.objectViewer` on `gs://<project>-build-src` only — fetch the staged source
+
+```bash
+BUILD_SA=$(gcloud builds get-default-service-account \
+  --format='value(serviceAccountEmail)' | sed 's#.*/##')
+for role in roles/artifactregistry.writer roles/run.admin \
+  roles/iam.serviceAccountUser roles/logging.logWriter; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:$BUILD_SA" --role="$role"
+done
+gcloud storage buckets add-iam-policy-binding gs://"$PROJECT_ID"-build-src \
+  --member="serviceAccount:$BUILD_SA" --role=roles/storage.objectViewer
 ```
 
 ## DNS

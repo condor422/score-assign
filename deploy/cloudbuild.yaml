@@ -12,6 +12,7 @@ substitutions:
   _WEB_SERVICE: score-assign-web
   _API_ORIGIN: https://api.scoreassign.com
   _ROOT_DOMAIN: scoreassign.com
+  _RUN_SA: score-assign-run
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api:${SHORT_SHA}
@@ -23,7 +24,10 @@ steps:
     entrypoint: bash
     args:
       - -c
-      - npm ci && npm run lint && npm run typecheck && npm test
+      # mongodb-memory-server's mongod links against libcurl, which node:20-slim lacks.
+      - >-
+        apt-get update && apt-get install -y --no-install-recommends libcurl4 &&
+        npm ci && npm run lint && npm run typecheck && npm test
 
   - id: build-api
     name: gcr.io/cloud-builders/docker
@@ -45,6 +49,18 @@ steps:
       - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/web:${SHORT_SHA}
       - .
 
+  - id: push-api
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api:${SHORT_SHA}
+
+  - id: push-web
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/web:${SHORT_SHA}
+
   - id: deploy-api
     name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
@@ -54,6 +70,7 @@ steps:
       - ${_API_SERVICE}
       - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api:${SHORT_SHA}
       - --region=${_REGION}
+      - --service-account=${_RUN_SA}@${PROJECT_ID}.iam.gserviceaccount.com
       - --platform=managed
       - --allow-unauthenticated
       - --min-instances=1
@@ -69,6 +86,7 @@ steps:
       - ${_WEB_SERVICE}
       - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/web:${SHORT_SHA}
       - --region=${_REGION}
+      - --service-account=${_RUN_SA}@${PROJECT_ID}.iam.gserviceaccount.com
       - --platform=managed
       - --allow-unauthenticated
       - --set-env-vars=API_ORIGIN=${_API_ORIGIN}
