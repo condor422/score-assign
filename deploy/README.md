@@ -43,8 +43,11 @@ a VPC connector with a static NAT IP, then allowlisting that IP in Atlas.
 
 ```bash
 gcloud builds submit --config deploy/cloudbuild.yaml \
-  --substitutions=_REGION="$REGION",_API_ORIGIN=https://api.scoreassign.com
+  --substitutions=_REGION="$REGION",_API_ORIGIN=https://api.scoreassign.com,SHORT_SHA="$(git rev-parse --short=7 HEAD)"
 ```
+
+`SHORT_SHA` is only filled in automatically for trigger-based builds, so pass it
+explicitly; it tags both images.
 
 ## CI deploys
 
