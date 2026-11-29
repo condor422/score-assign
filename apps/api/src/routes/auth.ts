@@ -34,6 +34,9 @@ function refreshCookieOptions() {
     secure: config.isProduction,
     sameSite: 'lax' as const,
     path: '/api/v1/auth',
+    // Shared by the root domain and every workspace subdomain, so signing up on
+    // scoreassign.com carries the session over to <slug>.scoreassign.com.
+    ...(config.isProduction ? { domain: config.APP_ROOT_DOMAIN } : {}),
     maxAge: config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
   };
 }
