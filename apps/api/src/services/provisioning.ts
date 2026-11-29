@@ -13,6 +13,7 @@ import { getTenantModels, tenantDbName } from '../db/tenantRegistry.js';
 import { platformModels, type TenantDoc } from '../models/platform.js';
 import type { TenantModels } from '../models/tenant.js';
 import { conflict } from '../middleware/errors.js';
+import { logger } from '../logger.js';
 
 /** Idempotently loads the plan and launch discount catalogue. */
 export async function ensurePlatformCatalog(): Promise<void> {
@@ -86,12 +87,7 @@ export async function provisionTenant(params: {
 }
 
 export async function seedTenantData(db: TenantModels): Promise<void> {
-  const existing = await db.Instrument.countDocuments({});
-  if (existing === 0) {
-    await db.Instrument.insertMany(
-      defaultInstruments.map((i) => ({ key: i.key, name: i.name, order: i.order, active: true })),
-    );
-  }
+  await ensureDefaultInstruments(db);
 
   let season = await db.Season.findOne({});
   if (!season) {
@@ -108,6 +104,49 @@ export async function seedTenantData(db: TenantModels): Promise<void> {
     });
     season.intakeFormId = created._id;
     await season.save();
+  }
+}
+
+/**
+ * Adds any default instrument a workspace is missing, slotted in right after
+ * the default instrument that precedes it, so catalog additions reach
+ * existing tenants without disturbing their own instruments.
+ */
+export async function ensureDefaultInstruments(db: TenantModels): Promise<void> {
+  const existing = await db.Instrument.find({}).lean();
+  if (existing.length === 0) {
+    await db.Instrument.insertMany(
+      defaultInstruments.map((i) => ({ key: i.key, name: i.name, order: i.order, active: true })),
+    );
+    return;
+  }
+
+  const byKey = new Map(existing.map((i) => [i.key, i]));
+  const names = new Set(existing.map((i) => i.name.trim().toLowerCase()));
+  for (const [index, instrument] of defaultInstruments.entries()) {
+    if (byKey.has(instrument.key) || names.has(instrument.name.toLowerCase())) continue;
+    const previous = defaultInstruments
+      .slice(0, index)
+      .reverse()
+      .map((d) => byKey.get(d.key))
+      .find((d) => d !== undefined);
+    const order = (previous?.order ?? 0) + 1;
+    await db.Instrument.updateMany({ order: { $gte: order } }, { $inc: { order: 1 } });
+    const created = await db.Instrument.create({ key: instrument.key, name: instrument.name, order, active: true });
+    byKey.set(created.key, created.toObject());
+  }
+}
+
+/** Brings every existing workspace's instrument list up to the current defaults. */
+export async function upgradeExistingTenants(): Promise<void> {
+  const { Tenant } = platformModels(getBaseConnection());
+  const tenants = await Tenant.find({}, { dbName: 1, slug: 1 }).lean();
+  for (const tenant of tenants) {
+    try {
+      await ensureDefaultInstruments(getTenantModels(tenant.dbName));
+    } catch (error) {
+      logger.error({ err: error, tenant: tenant.slug }, 'failed to upgrade tenant instruments');
+    }
   }
 }
 
