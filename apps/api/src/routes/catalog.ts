@@ -3,7 +3,9 @@ import { Types } from 'mongoose';
 import {
   musicianSchema,
   ordinalPartLabel,
+  partOrderSchema,
   partSchema,
+  partUpdateSchema,
   partsBulkSchema,
   seasonSchema,
   songSchema,
@@ -193,6 +195,60 @@ catalogRouter.post(
     }));
     const created = await db.Part.insertMany(docs, { ordered: false });
     res.status(201).json({ created: created.length });
+  }),
+);
+
+catalogRouter.patch(
+  '/parts/:partId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const input = partUpdateSchema.parse(req.body);
+    const part = await db.Part.findById(req.params.partId);
+    if (!part) throw notFound('Part not found');
+    if (input.instrumentId && !(await db.Instrument.exists({ _id: input.instrumentId }))) {
+      throw badRequest('Unknown instrument');
+    }
+    const minPlayers = input.minPlayers ?? part.minPlayers;
+    const maxPlayers = input.maxPlayers ?? part.maxPlayers;
+    if (maxPlayers < minPlayers) throw badRequest('maxPlayers cannot be lower than minPlayers');
+
+    if (input.instrumentId) part.instrumentId = new Types.ObjectId(input.instrumentId);
+    if (input.partNumber !== undefined) part.partNumber = input.partNumber;
+    if (input.difficulty) part.difficulty = input.difficulty;
+    part.minPlayers = minPlayers;
+    part.maxPlayers = maxPlayers;
+    await part.save();
+    res.json({ id: String(part._id), partLabel: ordinalPartLabel(part.partNumber) });
+  }),
+);
+
+/**
+ * Reorders one song's parts. The song's existing order values are reused in
+ * the new sequence, so parts of other songs keep their positions.
+ */
+catalogRouter.put(
+  '/songs/:songId/part-order',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { partIds } = partOrderSchema.parse(req.body);
+    const parts = await db.Part.find({ songId: req.params.songId }).sort({ order: 1, partNumber: 1 }).lean();
+    const known = new Set(parts.map((p) => String(p._id)));
+    if (partIds.length !== parts.length || new Set(partIds).size !== partIds.length || !partIds.every((id) => known.has(id))) {
+      throw badRequest('partIds must list every part of the song exactly once');
+    }
+    const slots = parts.map((p) => p.order).sort((x, y) => x - y);
+    // Songs whose parts share an order value would not reorder, so spread duplicates.
+    for (let i = 1; i < slots.length; i += 1) {
+      if (slots[i]! <= slots[i - 1]!) slots[i] = slots[i - 1]! + 1;
+    }
+    await db.Part.bulkWrite(
+      partIds.map((id, index) => ({
+        updateOne: { filter: { _id: new Types.ObjectId(id) }, update: { $set: { order: slots[index] } } },
+      })),
+    );
+    res.status(204).end();
   }),
 );
 

@@ -219,6 +219,65 @@ describe('public intake', () => {
   });
 });
 
+describe('song part distribution', () => {
+  it('edits a part and reorders a song without moving other songs', async () => {
+    const session = await signup('order-co', 'Order Co');
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const alto = instruments.body.find((i: { name: string }) => i.name === 'Alto Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
+    const seasonId = seasons.body[0].id;
+
+    const songIds: string[] = [];
+    for (const title of ['First Piece', 'Second Piece']) {
+      const song = await request(app)
+        .post(`/api/v1/seasons/${seasonId}/songs`)
+        .set(auth(session))
+        .send({ title })
+        .expect(201);
+      songIds.push(song.body.id);
+      await request(app)
+        .post(`/api/v1/seasons/${seasonId}/parts/bulk`)
+        .set(auth(session))
+        .send({ songId: song.body.id, instrumentId: flute, count: 3 })
+        .expect(201);
+    }
+
+    const listParts = async () =>
+      (await request(app).get(`/api/v1/seasons/${seasonId}/parts`).set(auth(session)).expect(200))
+        .body as { id: string; songId: string; partNumber: number; instrumentName: string; minPlayers: number; maxPlayers: number }[];
+    const before = await listParts();
+    const second = before.filter((p) => p.songId === songIds[1]);
+
+    await request(app)
+      .patch(`/api/v1/parts/${second[0]!.id}`)
+      .set(auth(session))
+      .send({ instrumentId: alto, minPlayers: 2, maxPlayers: 4, difficulty: 'challenging' })
+      .expect(200);
+    await request(app)
+      .patch(`/api/v1/parts/${second[0]!.id}`)
+      .set(auth(session))
+      .send({ maxPlayers: 1 })
+      .expect(400);
+
+    const reversed = [...second].reverse().map((p) => p.id);
+    await request(app)
+      .put(`/api/v1/songs/${songIds[1]}/part-order`)
+      .set(auth(session))
+      .send({ partIds: reversed })
+      .expect(204);
+    await request(app)
+      .put(`/api/v1/songs/${songIds[1]}/part-order`)
+      .set(auth(session))
+      .send({ partIds: reversed.slice(1) })
+      .expect(400);
+
+    const after = await listParts();
+    expect(after.map((p) => p.id)).toEqual([...before.slice(0, 3).map((p) => p.id), ...reversed]);
+    expect(after[5]).toMatchObject({ instrumentName: 'Alto Flute', minPlayers: 2, maxPlayers: 4 });
+  });
+});
+
 describe('assignment run and manual moves', () => {
   it('assigns parts on demand, then supports a drag-and-drop move', async () => {
     const session = await signup('run-co', 'Run Co');

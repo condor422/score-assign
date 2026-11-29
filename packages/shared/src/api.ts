@@ -68,6 +68,19 @@ export const partSchema = z.object({
   notes: z.string().max(1000).optional(),
 });
 
+export const partUpdateSchema = z.object({
+  instrumentId: z.string().min(1).optional(),
+  partNumber: z.number().int().min(1).max(99).optional(),
+  difficulty: difficultySchema.optional(),
+  minPlayers: z.number().int().min(1).max(50).optional(),
+  maxPlayers: z.number().int().min(1).max(50).optional(),
+});
+
+/** Every part of one song, in the order they should be listed. */
+export const partOrderSchema = z.object({
+  partIds: z.array(z.string().min(1)).min(1).max(500),
+});
+
 export const partsBulkSchema = z.object({
   songId: z.string().min(1),
   instrumentId: z.string().min(1),
