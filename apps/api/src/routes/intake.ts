@@ -82,7 +82,7 @@ publicIntakeRouter.post(
       ip: req.ip ?? null,
       userAgent: req.get('user-agent') ?? null,
       answers: body.answers,
-      normalized,
+      normalized: { ...normalized, groupIds },
       status: 'new',
     });
 

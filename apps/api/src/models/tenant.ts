@@ -145,6 +145,8 @@ export interface IntakeResponseDoc {
     experienceLevel: ExperienceLevel | null;
     difficultyPreference: Difficulty | null;
     notes: string | null;
+    /** Set only when the form asked for groups. */
+    groupIds?: Types.ObjectId[];
   };
   musicianId: Types.ObjectId | null;
   status: 'new' | 'linked' | 'rejected' | 'withdrawn';
@@ -173,6 +175,7 @@ const intakeResponseSchema = new Schema<IntakeResponseDoc>({
     experienceLevel: { type: String, enum: experienceLevels, default: null },
     difficultyPreference: { type: String, enum: difficulties, default: null },
     notes: { type: String, default: null },
+    groupIds: { type: [Schema.Types.ObjectId], default: undefined },
   },
   musicianId: { type: Schema.Types.ObjectId, default: null },
   status: { type: String, enum: responseStatuses, default: 'new' },
