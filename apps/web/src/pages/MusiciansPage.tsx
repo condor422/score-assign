@@ -22,6 +22,8 @@ export function MusiciansPage(): JSX.Element {
   const setGroups = useMutation({
     mutationFn: ({ id, groupIds }: { id: string; groupIds: string[] }) =>
       api(`/musicians/${id}/groups`, { method: 'PUT', body: { groupIds } }),
+    // Run saves one at a time so the last click is the last write.
+    scope: { id: 'musician-groups' },
     // Update the list right away so a second click builds on the first.
     onMutate: ({ id, groupIds }) => {
       queryClient.setQueryData<Musician[]>(['musicians'], (list) =>
