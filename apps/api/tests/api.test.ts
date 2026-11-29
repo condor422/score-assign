@@ -295,7 +295,9 @@ describe('groups', () => {
     const musicians = await api('get', '/musicians').expect(200);
     expect(musicians.body.find((m: { id: string }) => m.id === ids.Mona).groupIds).toEqual([chamber]);
     expect(musicians.body.find((m: { id: string }) => m.id === ids.Both).groupIds).toEqual([wednesday]);
-    await api('put', `/musicians/${ids.Mona}/groups`).send({ groupIds: [monday] }).expect(400);
+    // A deleted group's id is dropped rather than failing the whole save.
+    const stale = await api('put', `/musicians/${ids.Mona}/groups`).send({ groupIds: [monday, chamber] }).expect(200);
+    expect(stale.body.groupIds).toEqual([chamber]);
   });
 
   it('records groups from an intake form question', async () => {

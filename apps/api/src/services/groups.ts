@@ -1,15 +1,17 @@
 import { Types } from 'mongoose';
 import type { TenantModels } from '../models/tenant.js';
-import { badRequest } from '../middleware/errors.js';
 
-/** Validates group ids from a request and returns them deduplicated. */
+/**
+ * Keeps only ids of this workspace's groups, deduplicated. Ids of groups that
+ * were deleted (or never existed here) are dropped, so a screen with a stale
+ * group list can still save.
+ */
 export async function resolveGroupIds(db: TenantModels, ids: string[]): Promise<Types.ObjectId[]> {
-  const unique = [...new Set(ids)];
+  const unique = [...new Set(ids)].filter((id) => Types.ObjectId.isValid(id));
   if (unique.length === 0) return [];
-  if (!unique.every((id) => Types.ObjectId.isValid(id))) throw badRequest('Unknown group');
-  const found = await db.Group.countDocuments({ _id: { $in: unique } });
-  if (found !== unique.length) throw badRequest('Unknown group');
-  return unique.map((id) => new Types.ObjectId(id));
+  const found = await db.Group.find({ _id: { $in: unique } }, { _id: 1 }).lean();
+  const known = new Set(found.map((g) => String(g._id)));
+  return unique.filter((id) => known.has(id)).map((id) => new Types.ObjectId(id));
 }
 
 /**
