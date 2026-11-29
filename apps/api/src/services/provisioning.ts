@@ -144,7 +144,9 @@ export async function ensureDefaultInstruments(db: TenantModels): Promise<void> 
       { $setOnInsert: { key: instrument.key, name: instrument.name, order, active: true } },
       { upsert: true },
     );
-    byKey.set(instrument.key, { order });
+    // A concurrent signup seed may have shifted or inserted it, so trust the stored order.
+    const stored = await db.Instrument.findOne({ key: instrument.key }, { order: 1 }).lean();
+    byKey.set(instrument.key, { order: stored?.order ?? order });
   }
 }
 
