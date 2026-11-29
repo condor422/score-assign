@@ -19,9 +19,9 @@ import { musicianAuthRouter, musicianPortalRouter } from './routes/musicianPorta
 export function createApp(): Express {
   const app = express();
 
-  // Cloud Run terminates TLS, so the client IP must come from the proxy chain
+  // TLS is terminated upstream, so the client IP must come from the proxy chain
   // for rate limiting to key on the real caller.
-  app.set('trust proxy', 1);
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
   app.use(helmet());
   app.use(
     cors({

@@ -142,22 +142,40 @@ gcloud storage buckets add-iam-policy-binding gs://"$PROJECT_ID"-build-src \
 ## DNS
 
 Tenant workspaces live at `<slug>.scoreassign.com`, so a wildcard record is
-required:
+required.
 
-| Record | Name | Value |
+Cloud Run domain mappings do not support wildcards, so an external HTTPS load
+balancer fronts both services with a Google-managed wildcard certificate
+(`scoreassign.com` + `*.scoreassign.com`). `/api/*` routes to the `api` service
+through the same load balancer so the refresh cookie stays first-party for
+every tenant subdomain; everything else goes to `web`.
+
+The API resolves the tenant from the `Host` header. Serverless NEGs keep the
+original host, so do not add a host rewrite to the load balancer.
+
+The `api` service only accepts traffic from the load balancer
+(`--ingress=internal-and-cloud-load-balancing`), so its `run.app` URL returns
+404. That keeps `X-Forwarded-For` trustworthy: the load balancer appends the
+caller's IP and its own, so the API trusts two hops (`TRUST_PROXY_HOPS=2`) to
+rate-limit per caller rather than per load balancer.
+
+`deploy/setup-lb.sh` creates the static IP, Certificate Manager certificate
+(DNS authorization) and the load balancer, with HTTP redirected to HTTPS. It is
+safe to re-run, and it prints the records to add at your registrar:
+
+```bash
+PROJECT_ID=scoreassign REGION=us-west1 bash deploy/setup-lb.sh
+```
+
+| Type | Name | Value |
 | --- | --- | --- |
-| A/AAAA or CNAME | `*.scoreassign.com` | the `web` service (via a load balancer) |
-| A/AAAA or CNAME | `scoreassign.com` | the `web` service |
-| A/AAAA or CNAME | `api.scoreassign.com` | the `api` service |
+| A | `@` | load balancer IP |
+| A | `*` | load balancer IP |
+| A | `api` | load balancer IP |
+| CNAME | `_acme-challenge` | `<id>.authorize.certificatemanager.goog.` (printed by the script) |
 
-Cloud Run domain mappings do not support wildcards. Put an external HTTPS load
-balancer in front of the `web` service with a Google-managed certificate that
-includes `scoreassign.com` and `*.scoreassign.com`, and route `/api/*` to the
-`api` service through the same load balancer so the refresh cookie stays
-first-party for every tenant subdomain.
-
-The API resolves the tenant from the `Host` header, so preserve the original
-host at every proxy hop (`--host-rewrite` disabled on the LB backend).
+Remove any parking or forwarding records for those names. The certificate
+becomes `ACTIVE` 15–60 minutes after the records resolve.
 
 ## Before charging real money
 
