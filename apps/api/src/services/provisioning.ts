@@ -42,11 +42,21 @@ export async function ensurePlatformCatalog(): Promise<void> {
       { upsert: true },
     );
   }
-  // Launch codes created before the monthly plan existed applied to annual only.
-  await DiscountCode.updateMany(
-    { code: { $in: seedDiscountCodes.map((c) => c.code) }, appliesToPlanKeys: ['annual'] },
-    { $set: { appliesToPlanKeys: ['monthly', 'annual'] } },
-  );
+  // Launch codes created before the monthly plan existed applied to annual
+  // only. Widen them once; later admin edits must survive restarts.
+  const marker = await getBaseConnection()
+    .collection<{ _id: string; appliedAt: Date }>('migrations')
+    .updateOne(
+      { _id: 'launch-codes-monthly' },
+      { $setOnInsert: { appliedAt: new Date() } },
+      { upsert: true },
+    );
+  if (marker.upsertedCount === 1) {
+    await DiscountCode.updateMany(
+      { code: { $in: seedDiscountCodes.map((c) => c.code) }, appliesToPlanKeys: ['annual'] },
+      { $set: { appliesToPlanKeys: ['monthly', 'annual'] } },
+    );
+  }
 }
 
 export interface ProvisionResult {
