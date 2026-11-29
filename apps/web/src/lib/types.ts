@@ -20,6 +20,11 @@ export interface Instrument {
   active?: boolean;
 }
 
+export interface Group {
+  id: string;
+  name: string;
+}
+
 export interface Season {
   id: string;
   name: string;
@@ -27,6 +32,7 @@ export interface Season {
   concertDate: string | null;
   venue: string | null;
   intakeFormId: string | null;
+  groupIds: string[];
 }
 
 export interface Song {
@@ -34,6 +40,8 @@ export interface Song {
   title: string;
   composer?: string | null;
   order: number;
+  /** Empty means every group in the program. */
+  groupIds?: string[];
 }
 
 export interface BoardAssignment {
@@ -110,6 +118,7 @@ export interface Musician {
   difficultyPreference: string | null;
   maxAssignments: number | null;
   active: boolean;
+  groupIds: string[];
 }
 
 export interface FormSummary {
@@ -151,6 +160,7 @@ export interface PublicForm {
     fields: PublicFormField[];
   };
   instruments: Instrument[];
+  groups: Group[];
 }
 
 export interface Usage {

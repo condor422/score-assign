@@ -174,7 +174,14 @@ export function PublicIntakePage(): JSX.Element {
           submit.mutate(answers);
         }}
       >
-        {data.form.fields.map((field) => (
+        {data.form.fields
+          .filter((field) => field.role !== 'groups' || data.groups.length > 0)
+          .map((field) =>
+            field.role === 'groups'
+              ? { ...field, type: 'checkbox' as const, options: data.groups.map((g) => ({ value: g.id, label: g.name })) }
+              : field,
+          )
+          .map((field) => (
           <Field
             key={field.key}
             field={field}

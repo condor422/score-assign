@@ -99,6 +99,31 @@ export function FormBuilderPage(): JSX.Element {
     });
   };
 
+  const groupsIndex = draft.fields.findIndex((field) => field.role === 'groups');
+  const toggleGroupsQuestion = (): void => {
+    setSaved(false);
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const fields =
+        groupsIndex >= 0
+          ? prev.fields.filter((_, i) => i !== groupsIndex)
+          : [
+              ...prev.fields,
+              {
+                key: 'groups',
+                label: 'Which groups do you play in?',
+                helpText: 'Choose every group you play in.',
+                type: 'checkbox' as const,
+                role: 'groups' as const,
+                required: false,
+                options: [],
+                order: prev.fields.length,
+              },
+            ];
+      return { ...prev, fields: fields.map((field, order) => ({ ...field, order })) };
+    });
+  };
+
   const publicUrl = `${window.location.protocol}//${session?.tenant.slug}.${window.location.host.replace(/^[^.]+\./, '')}/register/${draft.slug}`;
 
   return (
@@ -226,8 +251,14 @@ export function FormBuilderPage(): JSX.Element {
                 </span>
               ) : null}
             </div>
+            {field.role === 'groups' ? (
+              <p className="hint">Musicians choose from your workspace groups; their answers set their groups.</p>
+            ) : null}
           </div>
         ))}
+        <button type="button" className="btn-secondary" onClick={toggleGroupsQuestion}>
+          {groupsIndex >= 0 ? 'Remove the groups question' : 'Add a groups question'}
+        </button>
       </div>
     </div>
   );

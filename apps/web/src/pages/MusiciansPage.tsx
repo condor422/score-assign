@@ -1,20 +1,33 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
+import { GroupPicker } from '../components/GroupPicker';
 import { InstrumentRanker } from '../components/InstrumentRanker';
-import type { Instrument, Musician } from '../lib/types';
+import type { Group, Instrument, Musician } from '../lib/types';
 
 export function MusiciansPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', email: '', phone: '', ranked: [] as string[] });
+  const emptyForm = { name: '', email: '', phone: '', ranked: [] as string[], groupIds: [] as string[] };
+  const [form, setForm] = useState(emptyForm);
 
   const instruments = useQuery({
     queryKey: ['instruments'],
     queryFn: () => api<Instrument[]>('/instruments'),
   });
   const musicians = useQuery({ queryKey: ['musicians'], queryFn: () => api<Musician[]>('/musicians') });
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
+
+  const setGroups = useMutation({
+    mutationFn: ({ id, groupIds }: { id: string; groupIds: string[] }) =>
+      api(`/musicians/${id}/groups`, { method: 'PUT', body: { groupIds } }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ['musicians'] });
+    },
+    onError: (caught) => setError(caught instanceof ApiError ? caught.message : 'Could not save groups'),
+  });
 
   const add = useMutation({
     mutationFn: () =>
@@ -25,10 +38,11 @@ export function MusiciansPage(): JSX.Element {
           email: form.email,
           ...(form.phone ? { phone: form.phone } : {}),
           instruments: form.ranked.map((instrumentId, index) => ({ instrumentId, rank: index + 1 })),
+          groupIds: form.groupIds,
         },
       }),
     onSuccess: () => {
-      setForm({ name: '', email: '', phone: '', ranked: [] });
+      setForm(emptyForm);
       setOpen(false);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ['musicians'] });
@@ -115,6 +129,16 @@ export function MusiciansPage(): JSX.Element {
               onChange={(ranked) => setForm((prev) => ({ ...prev, ranked }))}
             />
           </div>
+          {groups.data && groups.data.length > 0 ? (
+            <div>
+              <p className="label">Groups</p>
+              <GroupPicker
+                groups={groups.data}
+                value={form.groupIds}
+                onChange={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+              />
+            </div>
+          ) : null}
           <button
             className="btn-primary"
             type="submit"
@@ -133,6 +157,7 @@ export function MusiciansPage(): JSX.Element {
                 <th className="py-2">Name</th>
                 <th className="py-2">Contact</th>
                 <th className="py-2">Instruments (in order)</th>
+                <th className="py-2">Groups</th>
                 <th className="py-2">Doubling</th>
                 <th className="py-2">Experience</th>
               </tr>
@@ -152,6 +177,17 @@ export function MusiciansPage(): JSX.Element {
                       .join(' → ')}
                   </td>
                   <td className="py-2">
+                    {groups.data && groups.data.length > 0 ? (
+                      <GroupPicker
+                        groups={groups.data}
+                        value={musician.groupIds}
+                        onChange={(groupIds) => setGroups.mutate({ id: musician.id, groupIds })}
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-500">Add groups on the Program page</span>
+                    )}
+                  </td>
+                  <td className="py-2">
                     {musician.willingToDouble === null ? '—' : musician.willingToDouble ? 'Yes' : 'No'}
                   </td>
                   <td className="py-2">{musician.experienceLevel ?? '—'}</td>
@@ -159,7 +195,7 @@ export function MusiciansPage(): JSX.Element {
               ))}
               {musicians.data?.length === 0 ? (
                 <tr>
-                  <td className="py-3 text-slate-500" colSpan={5}>
+                  <td className="py-3 text-slate-500" colSpan={6}>
                     No musicians yet — share your intake form link.
                   </td>
                 </tr>
