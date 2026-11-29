@@ -33,9 +33,22 @@ const instrumentSchema = new Schema<InstrumentDoc>({
   active: { type: Boolean, default: true },
 });
 
+export interface GroupDoc {
+  _id: Types.ObjectId;
+  name: string;
+  createdAt: Date;
+}
+
+const groupSchema = new Schema<GroupDoc>(
+  { name: { type: String, required: true, trim: true } },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+groupSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+
 export interface SeasonDoc {
   _id: Types.ObjectId;
   name: string;
+  groupIds: Types.ObjectId[];
   concertDate: Date | null;
   venue: string | null;
   notes: string | null;
@@ -52,6 +65,7 @@ const seasonSchema = new Schema<SeasonDoc>(
     venue: { type: String, default: null },
     notes: { type: String, default: null },
     intakeFormId: { type: Schema.Types.ObjectId, default: null },
+    groupIds: { type: [Schema.Types.ObjectId], default: [] },
     status: { type: String, enum: ['planning', 'assigned', 'archived'], default: 'planning' },
   },
   { timestamps: true },
@@ -177,6 +191,7 @@ export interface MusicianDoc {
   difficultyPreference: Difficulty | null;
   maxAssignments: number | null;
   active: boolean;
+  groupIds: Types.ObjectId[];
   sourceResponseIds: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
@@ -193,6 +208,7 @@ const musicianSchema = new Schema<MusicianDoc>(
     difficultyPreference: { type: String, enum: difficulties, default: null },
     maxAssignments: { type: Number, default: null },
     active: { type: Boolean, default: true },
+    groupIds: { type: [Schema.Types.ObjectId], default: [] },
     sourceResponseIds: [{ type: Schema.Types.ObjectId }],
   },
   { timestamps: true },
@@ -206,6 +222,8 @@ export interface SongDoc {
   arranger: string | null;
   order: number;
   notes: string | null;
+  /** Empty means every group in the program plays it. */
+  groupIds: Types.ObjectId[];
 }
 
 const songSchema = new Schema<SongDoc>({
@@ -215,6 +233,7 @@ const songSchema = new Schema<SongDoc>({
   arranger: { type: String, default: null },
   order: { type: Number, default: 0 },
   notes: { type: String, default: null },
+  groupIds: { type: [Schema.Types.ObjectId], default: [] },
 });
 
 export interface PartDoc {
@@ -358,6 +377,7 @@ musicianLoginTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export interface TenantModels {
   Instrument: Model<InstrumentDoc>;
+  Group: Model<GroupDoc>;
   Season: Model<SeasonDoc>;
   IntakeForm: Model<IntakeFormDoc>;
   IntakeResponse: Model<IntakeResponseDoc>;
@@ -382,6 +402,7 @@ export function tenantModels(connection: Connection): TenantModels {
 
   const models: TenantModels = {
     Instrument: connection.model<InstrumentDoc>('Instrument', instrumentSchema),
+    Group: connection.model<GroupDoc>('Group', groupSchema),
     Season: connection.model<SeasonDoc>('Season', seasonSchema),
     IntakeForm: connection.model<IntakeFormDoc>('IntakeForm', intakeFormSchema),
     IntakeResponse: connection.model<IntakeResponseDoc>('IntakeResponse', intakeResponseSchema),

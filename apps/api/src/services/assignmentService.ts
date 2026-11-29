@@ -10,6 +10,7 @@ import {
 } from '@score-assign/shared';
 import type { TenantModels } from '../models/tenant.js';
 import { notFound } from '../middleware/errors.js';
+import { eligibleMusiciansBySong } from './groups.js';
 
 export async function loadEngineInputs(
   db: TenantModels,
@@ -22,6 +23,7 @@ export async function loadEngineInputs(
       .lean(),
     db.Assignment.find({ seasonId: new Types.ObjectId(seasonId) }).lean(),
   ]);
+  const eligibleBySong = await eligibleMusiciansBySong(db, seasonId, musicianDocs);
 
   return {
     musicians: musicianDocs.map((m) => ({
@@ -41,6 +43,9 @@ export async function loadEngineInputs(
       minPlayers: p.minPlayers,
       maxPlayers: p.maxPlayers,
       order: p.order,
+      ...(eligibleBySong.has(String(p.songId))
+        ? { eligibleMusicianIds: eligibleBySong.get(String(p.songId))! }
+        : {}),
     })),
     existing: assignmentDocs.map((a) => ({
       partId: String(a.partId),

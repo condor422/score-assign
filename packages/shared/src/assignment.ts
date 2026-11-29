@@ -33,6 +33,8 @@ export interface EnginePart {
   maxPlayers: number;
   /** Display order, used only to keep output stable. */
   order: number;
+  /** Musicians in the groups playing this song; absent means anyone may play. */
+  eligibleMusicianIds?: ReadonlySet<string>;
 }
 
 export interface EngineAssignment {
@@ -78,7 +80,8 @@ export type WarningCode =
   | 'musician_unassigned'
   | 'doubling_declined'
   | 'over_capacity'
-  | 'instrument_mismatch';
+  | 'instrument_mismatch'
+  | 'outside_groups';
 
 export interface AssignmentWarning {
   code: WarningCode;
@@ -135,6 +138,7 @@ function maxAssignmentsFor(state: MusicianState, fallback: number): number {
  */
 function isEligible(state: MusicianState, part: EnginePart, defaultMax: number): boolean {
   if (!state.rankByInstrument.has(part.instrumentId)) return false;
+  if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) return false;
   if (state.assignedPartIds.has(part.id)) return false;
   if (state.assignedPartIds.size >= maxAssignmentsFor(state, defaultMax)) return false;
   const wouldBeNewInstrument = !state.instrumentsPlayed.has(part.instrumentId);
@@ -219,7 +223,9 @@ export function runAssignment(
   const candidateCount = (part: EnginePart): number => {
     let count = 0;
     for (const state of states.values()) {
-      if (state.rankByInstrument.has(part.instrumentId)) count += 1;
+      if (!state.rankByInstrument.has(part.instrumentId)) continue;
+      if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) continue;
+      count += 1;
     }
     return count;
   };
@@ -437,6 +443,15 @@ export function validateManualMove(
       musicianId: musician.id,
       partId: part.id,
       message: 'Musician did not list this instrument on their intake form.',
+    });
+  }
+
+  if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(musician.id)) {
+    warnings.push({
+      code: 'outside_groups',
+      musicianId: musician.id,
+      partId: part.id,
+      message: 'Musician is not in any of the groups playing this song.',
     });
   }
 
