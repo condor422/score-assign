@@ -260,6 +260,34 @@ describe('song part distribution', () => {
       .send({ maxPlayers: 1 })
       .expect(400);
 
+    // Changing the instrument resets players' confirmations and moves the
+    // assignment to the new instrument.
+    const musician = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Alto Player',
+        email: 'alto@order-co.example.org',
+        instruments: [{ instrumentId: flute, rank: 1 }, { instrumentId: alto, rank: 2 }],
+      })
+      .expect(201);
+    const target = second[1]!.id;
+    const placed = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/assignments`)
+      .set(auth(session))
+      .send({ partId: target, musicianId: musician.body.id })
+      .expect(201);
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'order-co' });
+    const db = getTenantModels(tenant!.dbName);
+    await db.Assignment.updateOne({ _id: placed.body.id }, { $set: { 'confirmation.status': 'accepted' } });
+    await request(app).patch(`/api/v1/parts/${target}`).set(auth(session)).send({ instrumentId: alto }).expect(200);
+    const moved = await db.Assignment.findById(placed.body.id).lean();
+    expect(String(moved!.instrumentId)).toBe(alto);
+    expect(moved!.confirmation.status).toBe('pending');
+
     const reversed = [...second].reverse().map((p) => p.id);
     await request(app)
       .put(`/api/v1/songs/${songIds[1]}/part-order`)
@@ -274,6 +302,26 @@ describe('song part distribution', () => {
 
     const after = await listParts();
     expect(after.map((p) => p.id)).toEqual([...before.slice(0, 3).map((p) => p.id), ...reversed]);
+
+    // Interleaved, duplicate order values (e.g. after deletes and re-adds)
+    // must not let one song's reorder move another song's parts.
+    const first = before.filter((p) => p.songId === songIds[0]);
+    await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts/bulk`)
+      .set(auth(session))
+      .send({ songId: songIds[0], instrumentId: alto, count: 1 })
+      .expect(201);
+    const withExtra = await listParts();
+    const firstIds = withExtra.filter((p) => p.songId === songIds[0]).map((p) => p.id);
+    await request(app)
+      .put(`/api/v1/songs/${songIds[0]}/part-order`)
+      .set(auth(session))
+      .send({ partIds: [...firstIds].reverse() })
+      .expect(204);
+    const final = await listParts();
+    expect(final.filter((p) => p.songId === songIds[1]).map((p) => p.id)).toEqual(reversed);
+    expect(final.filter((p) => p.songId === songIds[0]).map((p) => p.id)).toEqual([...firstIds].reverse());
+    expect(first.length).toBe(3);
     expect(after[5]).toMatchObject({ instrumentName: 'Alto Flute', minPlayers: 2, maxPlayers: 4 });
   });
 });

@@ -213,19 +213,47 @@ catalogRouter.patch(
     const maxPlayers = input.maxPlayers ?? part.maxPlayers;
     if (maxPlayers < minPlayers) throw badRequest('maxPlayers cannot be lower than minPlayers');
 
-    if (input.instrumentId) part.instrumentId = new Types.ObjectId(input.instrumentId);
-    if (input.partNumber !== undefined) part.partNumber = input.partNumber;
-    if (input.difficulty) part.difficulty = input.difficulty;
-    part.minPlayers = minPlayers;
-    part.maxPlayers = maxPlayers;
-    await part.save();
-    res.json({ id: String(part._id), partLabel: ordinalPartLabel(part.partNumber) });
+    const set: Record<string, unknown> = {};
+    if (input.instrumentId) set.instrumentId = new Types.ObjectId(input.instrumentId);
+    if (input.partNumber !== undefined) set.partNumber = input.partNumber;
+    if (input.difficulty) set.difficulty = input.difficulty;
+    if (input.minPlayers !== undefined) set.minPlayers = input.minPlayers;
+    if (input.maxPlayers !== undefined) set.maxPlayers = input.maxPlayers;
+    // Checked against the stored values in the same write, so two edits to
+    // opposite bounds cannot combine into min > max.
+    const updated = await db.Part.findOneAndUpdate(
+      {
+        _id: part._id,
+        $expr: {
+          $lte: [input.minPlayers ?? '$minPlayers', input.maxPlayers ?? '$maxPlayers'],
+        },
+      },
+      { $set: set },
+      { new: true },
+    );
+    if (!updated) throw badRequest('maxPlayers cannot be lower than minPlayers');
+
+    const instrumentChanged = String(updated.instrumentId) !== String(part.instrumentId);
+    if (instrumentChanged || updated.partNumber !== part.partNumber) {
+      // Players confirmed a different line, so they need to confirm again.
+      await db.Assignment.updateMany(
+        { partId: part._id },
+        {
+          $set: {
+            instrumentId: updated.instrumentId,
+            confirmation: { status: 'pending', respondedAt: null, note: null },
+          },
+        },
+      );
+    }
+    res.json({ id: String(updated._id), partLabel: ordinalPartLabel(updated.partNumber) });
   }),
 );
 
 /**
- * Reorders one song's parts. The song's existing order values are reused in
- * the new sequence, so parts of other songs keep their positions.
+ * Reorders one song's parts. The song's parts take the new sequence in the
+ * positions they already held, and the season is renumbered 0..n so other
+ * songs' parts keep their relative order.
  */
 catalogRouter.put(
   '/songs/:songId/part-order',
@@ -233,21 +261,31 @@ catalogRouter.put(
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { partIds } = partOrderSchema.parse(req.body);
-    const parts = await db.Part.find({ songId: req.params.songId }).sort({ order: 1, partNumber: 1 }).lean();
-    const known = new Set(parts.map((p) => String(p._id)));
-    if (partIds.length !== parts.length || new Set(partIds).size !== partIds.length || !partIds.every((id) => known.has(id))) {
+    const song = await db.Song.findById(req.params.songId, { seasonId: 1 }).lean();
+    if (!song) throw notFound('Song not found');
+    const seasonParts = await db.Part.find({ seasonId: song.seasonId }, { order: 1, songId: 1 })
+      .sort({ order: 1, partNumber: 1, _id: 1 })
+      .lean();
+    const known = new Set(
+      seasonParts.filter((p) => String(p.songId) === String(song._id)).map((p) => String(p._id)),
+    );
+    if (
+      partIds.length !== known.size ||
+      new Set(partIds).size !== partIds.length ||
+      !partIds.every((id) => known.has(id))
+    ) {
       throw badRequest('partIds must list every part of the song exactly once');
     }
-    const slots = parts.map((p) => p.order).sort((x, y) => x - y);
-    // Songs whose parts share an order value would not reorder, so spread duplicates.
-    for (let i = 1; i < slots.length; i += 1) {
-      if (slots[i]! <= slots[i - 1]!) slots[i] = slots[i - 1]! + 1;
-    }
-    await db.Part.bulkWrite(
-      partIds.map((id, index) => ({
-        updateOne: { filter: { _id: new Types.ObjectId(id) }, update: { $set: { order: slots[index] } } },
-      })),
-    );
+    let next = 0;
+    const sequence = seasonParts.map((p) => (known.has(String(p._id)) ? partIds[next++]! : String(p._id)));
+    const currentOrder = new Map(seasonParts.map((p) => [String(p._id), p.order]));
+    const writes = sequence
+      .map((id, order) => ({ id, order }))
+      .filter(({ id, order }) => currentOrder.get(id) !== order)
+      .map(({ id, order }) => ({
+        updateOne: { filter: { _id: new Types.ObjectId(id) }, update: { $set: { order } } },
+      }));
+    if (writes.length > 0) await db.Part.bulkWrite(writes);
     res.status(204).end();
   }),
 );
