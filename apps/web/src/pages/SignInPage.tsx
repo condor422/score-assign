@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '../auth/SessionContext';
 import { ApiError } from '../lib/api';
+import { Logo } from '../components/Logo';
 
 export function SignInPage(): JSX.Element {
   const { signIn } = useSession();
@@ -24,7 +25,8 @@ export function SignInPage(): JSX.Element {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-4">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-maroon px-4 py-10">
+      <Logo className="h-40" />
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4">
         <div>
           <h1 className="text-lg font-semibold">Sign in to ScoreAssign</h1>

@@ -16,7 +16,7 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
       </div>
       <div className="mt-1 h-2 rounded-full bg-slate-200">
         <div
-          className={pct >= 100 ? 'h-2 rounded-full bg-red-500' : 'h-2 rounded-full bg-ink'}
+          className={pct >= 100 ? 'h-2 rounded-full bg-red-500' : 'h-2 rounded-full bg-teal'}
           style={{ width: `${pct}%` }}
         />
       </div>
