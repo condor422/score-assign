@@ -1,0 +1,75 @@
+import { useEffect, useState } from 'react';
+import { helpContent, type HelpTopic } from '../lib/help';
+
+/** A floating "?" button that opens help for the current page in a side panel. */
+export function HelpButton({ topic }: { topic: HelpTopic }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const entry = helpContent[topic];
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  useEffect(() => setOpen(false), [topic]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="fixed bottom-5 right-5 z-40 grid h-11 w-11 place-items-center rounded-full border-2 border-gold bg-maroon text-lg font-bold text-champagne shadow-lg hover:bg-maroon/90"
+        aria-label={`Help: ${entry.title}`}
+        aria-expanded={open}
+        title="Help"
+        onClick={() => setOpen((v) => !v)}
+      >
+        ?
+      </button>
+      {open ? (
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="help-title">
+          <button
+            type="button"
+            className="absolute inset-0 cursor-default bg-charcoal/30"
+            aria-label="Close help"
+            onClick={() => setOpen(false)}
+          />
+          <aside className="relative flex h-full w-full max-w-md flex-col bg-ivory shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b-2 border-gold bg-maroon px-5 py-4 text-ivory">
+              <div>
+                <p className="text-xs uppercase tracking-wide text-champagne/80">Help</p>
+                <h2 id="help-title" className="text-lg font-semibold">
+                  {entry.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="rounded px-2 text-2xl leading-none text-champagne hover:bg-white/10"
+                aria-label="Close help"
+                onClick={() => setOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm text-charcoal">
+              <p className="text-slate-700">{entry.summary}</p>
+              {entry.sections.map((section) => (
+                <section key={section.heading}>
+                  <h3 className="mb-1 font-semibold text-maroon">{section.heading}</h3>
+                  <div className="space-y-2 text-slate-700">
+                    {section.body.map((paragraph) => (
+                      <p key={paragraph}>{paragraph}</p>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </aside>
+        </div>
+      ) : null}
+    </>
+  );
+}

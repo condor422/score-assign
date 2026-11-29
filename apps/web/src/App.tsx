@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useSession } from './auth/SessionContext';
 import { AppLayout } from './components/AppLayout';
+import { HelpButton } from './components/HelpButton';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -22,8 +23,18 @@ export function App(): JSX.Element {
   return (
     <Routes>
       {/* Public: the musician-facing intake form and portal. */}
-      <Route path="/register/:formSlug" element={<PublicIntakePage />} />
-      <Route path="/musician/*" element={<MusicianPortalPage />} />
+      <Route path="/register/:formSlug" element={
+          <>
+            <PublicIntakePage />
+            <HelpButton topic="intake" />
+          </>
+        } />
+      <Route path="/musician/*" element={
+          <>
+            <MusicianPortalPage />
+            <HelpButton topic="portal" />
+          </>
+        } />
 
       {session ? (
         <Route element={<AppLayout />} path="/">
@@ -37,8 +48,18 @@ export function App(): JSX.Element {
         </Route>
       ) : (
         <>
-          <Route path="/sign-in" element={<SignInPage />} />
-          <Route path="/sign-up" element={<SignUpPage />} />
+          <Route path="/sign-in" element={
+              <>
+                <SignInPage />
+                <HelpButton topic="sign-in" />
+              </>
+            } />
+          <Route path="/sign-up" element={
+              <>
+                <SignUpPage />
+                <HelpButton topic="sign-up" />
+              </>
+            } />
           <Route path="*" element={<Navigate to="/sign-in" replace />} />
         </>
       )}
