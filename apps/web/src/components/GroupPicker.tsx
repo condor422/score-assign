@@ -12,9 +12,7 @@ interface Props {
 
 /** Toggle chips for choosing any number of groups. */
 export function GroupPicker({ groups, value, onChange, allLabel, disabled }: Props): JSX.Element {
-  // Drop ids of groups that no longer exist so saving doesn't send them back.
-  const current = value.filter((id) => groups.some((g) => g.id === id));
-  const selected = new Set(current);
+  const selected = new Set(value);
   const chip = (active: boolean): string =>
     clsx(
       'rounded-full border px-3 py-1 text-xs font-medium transition',
@@ -30,8 +28,8 @@ export function GroupPicker({ groups, value, onChange, allLabel, disabled }: Pro
       {allLabel ? (
         <button
           type="button"
-          className={chip(current.length === 0)}
-          aria-pressed={current.length === 0}
+          className={chip(value.length === 0)}
+          aria-pressed={value.length === 0}
           disabled={disabled}
           onClick={() => onChange([])}
         >
@@ -47,7 +45,7 @@ export function GroupPicker({ groups, value, onChange, allLabel, disabled }: Pro
           disabled={disabled}
           onClick={() =>
             onChange(
-              selected.has(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id],
+              selected.has(group.id) ? value.filter((id) => id !== group.id) : [...value, group.id],
             )
           }
         >
