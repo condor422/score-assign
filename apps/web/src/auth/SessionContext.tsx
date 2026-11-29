@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, setAccessToken } from '../lib/api';
+import { api, setAccessToken, tenantSlugFromHost, workspaceUrl } from '../lib/api';
 import type { SessionResponse } from '../lib/types';
 
 interface SessionState {
@@ -32,6 +32,12 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   const [loading, setLoading] = useState(true);
 
   const adopt = useCallback((next: SessionResponse) => {
+    // Each workspace lives on its own subdomain. In production the refresh
+    // cookie is shared across subdomains, so the new page signs in from it.
+    if (import.meta.env.PROD && tenantSlugFromHost() !== next.tenant.slug) {
+      window.location.assign(workspaceUrl(next.tenant.slug));
+      return;
+    }
     setAccessToken(next.accessToken);
     setSession(next);
   }, []);

@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import argon2 from 'argon2';
 import type { Types } from 'mongoose';
 import rateLimit from 'express-rate-limit';
@@ -34,8 +34,26 @@ function refreshCookieOptions() {
     secure: config.isProduction,
     sameSite: 'lax' as const,
     path: '/api/v1/auth',
+    // Shared by the root domain and every workspace subdomain, so signing up on
+    // scoreassign.com carries the session over to <slug>.scoreassign.com.
+    ...(config.isProduction ? { domain: config.APP_ROOT_DOMAIN } : {}),
     maxAge: config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
   };
+}
+
+/**
+ * Older production cookies were host-only. Browsers keep them next to the
+ * shared cookie and may send them first, so expire them whenever we write one.
+ */
+function clearHostOnlyRefreshCookie(res: Response): void {
+  if (!config.isProduction) return;
+  const { httpOnly, secure, sameSite, path } = refreshCookieOptions();
+  res.clearCookie(REFRESH_COOKIE, { httpOnly, secure, sameSite, path });
+}
+
+function setRefreshCookie(res: Response, token: string): void {
+  clearHostOnlyRefreshCookie(res);
+  res.cookie(REFRESH_COOKIE, token, refreshCookieOptions());
 }
 
 function sessionPayload(user: PlatformUserDoc, tenant: TenantDoc, claims: AccessTokenClaims) {
@@ -96,7 +114,7 @@ authRouter.post(
     });
 
     const refresh = await issueRefreshToken(user._id);
-    res.cookie(REFRESH_COOKIE, refresh, refreshCookieOptions());
+    setRefreshCookie(res, refresh);
     res.status(201).json(
       sessionPayload(user, tenant, {
         sub: String(user._id),
@@ -136,7 +154,7 @@ authRouter.post(
     await user.save();
 
     const refresh = await issueRefreshToken(user._id);
-    res.cookie(REFRESH_COOKIE, refresh, refreshCookieOptions());
+    setRefreshCookie(res, refresh);
     res.json(
       sessionPayload(user, tenant, {
         sub: String(user._id),
@@ -155,6 +173,7 @@ authRouter.post(
   '/refresh',
   asyncRoute(async (req: Request, res) => {
     const presented = req.cookies?.[REFRESH_COOKIE];
+    clearHostOnlyRefreshCookie(res);
     if (typeof presented !== 'string') throw unauthorized('No refresh token');
 
     const { RefreshToken, PlatformUser, Tenant } = platformModels(getBaseConnection());
@@ -179,7 +198,7 @@ authRouter.post(
     if (!tenant || !membership) throw unauthorized('No access to this workspace');
 
     const refresh = await issueRefreshToken(user._id);
-    res.cookie(REFRESH_COOKIE, refresh, refreshCookieOptions());
+    setRefreshCookie(res, refresh);
     res.json(
       sessionPayload(user, tenant, {
         sub: String(user._id),
@@ -204,6 +223,7 @@ authRouter.post(
         { $set: { revokedAt: new Date() } },
       );
     }
+    clearHostOnlyRefreshCookie(res);
     res.clearCookie(REFRESH_COOKIE, { ...refreshCookieOptions(), maxAge: undefined });
     res.status(204).end();
   }),
@@ -254,7 +274,7 @@ authRouter.post(
     await invite.save();
 
     const refresh = await issueRefreshToken(user._id);
-    res.cookie(REFRESH_COOKIE, refresh, refreshCookieOptions());
+    setRefreshCookie(res, refresh);
     res.status(201).json(
       sessionPayload(user, tenant, {
         sub: String(user._id),
