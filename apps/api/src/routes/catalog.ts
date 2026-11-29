@@ -195,7 +195,7 @@ catalogRouter.post(
     await assertCapacity(tenant, db, 'songs');
     const season = await db.Season.findById(req.params.seasonId, { groupIds: 1 }).lean();
     if (!season) throw notFound('Program not found');
-    const groupIds = await songGroupsWithin(db, input.groupIds ?? [], season.groupIds);
+    const groupIds = await songGroupsWithin(db, input.groupIds ?? [], season.groupIds ?? []);
     const count = await db.Song.countDocuments({ seasonId: req.params.seasonId });
     const created = await db.Song.create({
       seasonId: new Types.ObjectId(req.params.seasonId),
