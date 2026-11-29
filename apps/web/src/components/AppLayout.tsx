@@ -37,7 +37,7 @@ export function AppLayout(): JSX.Element {
             Sign out
           </button>
         </div>
-        <nav className="mx-auto flex max-w-7xl gap-1 px-4 pb-2 text-sm">
+        <nav className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 pb-2 text-sm">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
