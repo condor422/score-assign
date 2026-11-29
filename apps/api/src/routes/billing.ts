@@ -51,6 +51,17 @@ async function resolveDiscount(
   return discount;
 }
 
+/** One billing period later, clamped to month end (Jan 31 -> Feb 28, Feb 29 -> Feb 28). */
+export function addBillingPeriod(from: Date, interval: 'month' | 'year'): Date {
+  const months = interval === 'month' ? 1 : 12;
+  const target = new Date(from);
+  target.setDate(1);
+  target.setMonth(target.getMonth() + months);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(from.getDate(), lastDay));
+  return target;
+}
+
 billingRouter.get(
   '/plans',
   asyncRoute(async (req: Request, res) => {
@@ -139,9 +150,7 @@ billingRouter.post(
     });
 
     const plan = planCatalog.find((p) => p.key === input.planKey)!;
-    const periodEnd = new Date();
-    if (plan.interval === 'month') periodEnd.setMonth(periodEnd.getMonth() + 1);
-    else periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+    const periodEnd = addBillingPeriod(new Date(), plan.interval);
 
     await Subscription.create({
       tenantId: tenant._id,

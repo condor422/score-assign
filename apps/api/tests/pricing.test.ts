@@ -41,3 +41,13 @@ describe('annualSavings', () => {
     expect(annualSavings(MONTHLY_PRICE_CENTS, ANNUAL_PRICE_CENTS)).toEqual({ cents: 4800, percent: 33 });
   });
 });
+
+describe('addBillingPeriod', () => {
+  it('clamps to the end of shorter months', async () => {
+    const { addBillingPeriod } = await import('../src/routes/billing.js');
+    const day = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()];
+    expect(day(addBillingPeriod(new Date(2027, 0, 31), 'month'))).toEqual([2027, 2, 28]);
+    expect(day(addBillingPeriod(new Date(2027, 2, 15), 'month'))).toEqual([2027, 4, 15]);
+    expect(day(addBillingPeriod(new Date(2028, 1, 29), 'year'))).toEqual([2029, 2, 28]);
+  });
+});
