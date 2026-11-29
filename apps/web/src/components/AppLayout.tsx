@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import clsx from 'clsx';
 import { useSession } from '../auth/SessionContext';
+import { Logo } from './Logo';
 import { TrialBanner } from './TrialBanner';
 
 const navItems = [
@@ -17,15 +18,22 @@ export function AppLayout(): JSX.Element {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
-          <div>
-            <p className="text-sm font-semibold">{session?.tenant.name}</p>
-            <p className="text-xs text-slate-500">
-              {session?.tenant.slug}.scoreassign.com · {session?.user.role}
-            </p>
+      <header className="border-b-2 border-gold bg-maroon text-ivory">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center gap-4">
+            <Logo className="h-14" />
+            <div className="border-l border-gold/40 pl-4">
+              <p className="text-sm font-semibold">{session?.tenant.name}</p>
+              <p className="text-xs text-champagne/80">
+                {session?.tenant.slug}.scoreassign.com · {session?.user.role}
+              </p>
+            </div>
           </div>
-          <button type="button" className="btn-secondary" onClick={() => void signOut()}>
+          <button
+            type="button"
+            className="btn border border-gold/60 text-champagne hover:bg-white/10"
+            onClick={() => void signOut()}
+          >
             Sign out
           </button>
         </div>
@@ -38,7 +46,7 @@ export function AppLayout(): JSX.Element {
               className={({ isActive }) =>
                 clsx(
                   'rounded-md px-3 py-1.5',
-                  isActive ? 'bg-ink text-white' : 'text-slate-600 hover:bg-slate-100',
+                  isActive ? 'bg-gold font-medium text-maroon' : 'text-champagne/90 hover:bg-white/10',
                 )
               }
             >
