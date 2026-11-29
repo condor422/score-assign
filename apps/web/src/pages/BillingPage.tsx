@@ -1,14 +1,17 @@
 import { useState } from 'react';
+import clsx from 'clsx';
+import { annualSavings } from '@score-assign/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useSession } from '../auth/SessionContext';
-import type { PlansResponse, Quote } from '../lib/types';
+import type { PaidPlanKey, PlansResponse, Quote } from '../lib/types';
 
 const money = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 export function BillingPage(): JSX.Element {
   const queryClient = useQueryClient();
   const { refresh } = useSession();
+  const [planKey, setPlanKey] = useState<PaidPlanKey>('annual');
   const [code, setCode] = useState('');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +20,7 @@ export function BillingPage(): JSX.Element {
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => api<PlansResponse>('/billing/plans') });
 
   const preview = useMutation({
-    mutationFn: () => api<Quote>('/billing/quote', { method: 'POST', body: { discountCode: code } }),
+    mutationFn: () => api<Quote>('/billing/quote', { method: 'POST', body: { planKey, discountCode: code } }),
     onSuccess: (result) => {
       setQuote(result);
       setError(null);
@@ -32,13 +35,13 @@ export function BillingPage(): JSX.Element {
     mutationFn: () =>
       api<{ checkoutUrl: string; quote: Quote; activated: boolean }>('/billing/checkout', {
         method: 'POST',
-        body: { planKey: 'annual', ...(code ? { discountCode: code } : {}) },
+        body: { planKey, ...(code ? { discountCode: code } : {}) },
       }),
     onSuccess: async (result) => {
       setError(null);
       setMessage(
         result.activated
-          ? `Annual plan activated at ${money(result.quote.totalCents)}. Billing is stubbed, so no card was charged.`
+          ? `${planKey === 'annual' ? 'Annual' : 'Monthly'} plan activated at ${money(result.quote.totalCents)}. Billing is stubbed, so no card was charged.`
           : 'Continue in the checkout window to finish.',
       );
       void queryClient.invalidateQueries({ queryKey: ['plans'] });
@@ -50,8 +53,17 @@ export function BillingPage(): JSX.Element {
   });
 
   const current = plans.data?.current;
-  const annual = plans.data?.plans.find((p) => p.key === 'annual');
   const free = plans.data?.plans.find((p) => p.key === 'free');
+  const monthlyCents = plans.data?.plans.find((p) => p.key === 'monthly')?.priceCents ?? 1200;
+  const annualCents = plans.data?.plans.find((p) => p.key === 'annual')?.priceCents ?? 9600;
+  const savings = annualSavings(monthlyCents, annualCents);
+  const selectedCents = planKey === 'annual' ? annualCents : monthlyCents;
+
+  function choosePlan(next: PaidPlanKey): void {
+    setPlanKey(next);
+    // A quote is priced for one interval, so it must be re-applied after switching.
+    setQuote(null);
+  }
 
   return (
     <div className="space-y-6">
@@ -79,6 +91,33 @@ export function BillingPage(): JSX.Element {
         </div>
       ) : null}
 
+      <div
+        className="inline-flex rounded-md border border-slate-300 bg-white p-1 text-sm"
+        role="radiogroup"
+        aria-label="Billing interval"
+      >
+        {(['monthly', 'annual'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={planKey === key}
+            className={clsx(
+              'rounded px-4 py-1.5 font-medium',
+              planKey === key ? 'bg-maroon text-ivory' : 'text-slate-700 hover:bg-champagne/40',
+            )}
+            onClick={() => choosePlan(key)}
+          >
+            {key === 'monthly' ? 'Monthly' : 'Annual'}
+            {key === 'annual' && savings.percent > 0 ? (
+              <span className={clsx('ml-2 text-xs', planKey === key ? 'text-gold' : 'text-teal')}>
+                Save {savings.percent}%
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card space-y-2">
           <h2 className="text-sm font-semibold">Free</h2>
@@ -91,11 +130,23 @@ export function BillingPage(): JSX.Element {
         </div>
 
         <div className="card space-y-3">
-          <h2 className="text-sm font-semibold">Annual</h2>
+          <h2 className="text-sm font-semibold">{planKey === 'annual' ? 'Annual' : 'Monthly'}</h2>
           <p className="text-2xl font-semibold">
-            {annual ? money(annual.priceCents) : '$96.00'}
-            <span className="text-sm font-normal text-slate-500"> / year</span>
+            {money(selectedCents)}
+            <span className="text-sm font-normal text-slate-500">
+              {planKey === 'annual' ? ' / year' : ' / month'}
+            </span>
           </p>
+          {planKey === 'annual' && savings.cents > 0 ? (
+            <p className="text-sm font-medium text-teal">
+              Save {money(savings.cents)} ({savings.percent}%) compared with paying monthly (
+              {money(monthlyCents * 12)} / year)
+            </p>
+          ) : (
+            <p className="hint">
+              Billed every month. Switch to annual to save {money(savings.cents)} a year.
+            </p>
+          )}
           <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
             <li>Unlimited parts, musicians and songs</li>
             <li>Musician logins, confirmations and part emails</li>
@@ -129,7 +180,7 @@ export function BillingPage(): JSX.Element {
           {quote ? (
             <dl className="rounded-md bg-slate-50 px-3 py-2 text-sm">
               <div className="flex justify-between">
-                <dt>Annual plan</dt>
+                <dt>{planKey === 'annual' ? 'Annual plan' : 'Monthly plan'}</dt>
                 <dd>{money(quote.listPriceCents)}</dd>
               </div>
               <div className="flex justify-between text-green-700">
@@ -154,7 +205,7 @@ export function BillingPage(): JSX.Element {
             disabled={checkout.isPending}
             onClick={() => checkout.mutate()}
           >
-            {checkout.isPending ? 'Starting…' : 'Subscribe annually'}
+            {checkout.isPending ? 'Starting…' : planKey === 'annual' ? 'Subscribe annually' : 'Subscribe monthly'}
           </button>
           <p className="hint">
             Payments are not connected yet — checkout runs against a stub provider, so nothing is charged.

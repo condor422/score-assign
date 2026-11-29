@@ -3,6 +3,7 @@ import {
   difficultySchema,
   emailSchema,
   experienceLevelSchema,
+  paidPlanKeySchema,
   phoneSchema,
   slugSchema,
   tenantRoleSchema,
@@ -117,7 +118,7 @@ export const createAssignmentSchema = z.object({
 });
 
 export const checkoutSchema = z.object({
-  planKey: z.literal('annual'),
+  planKey: paidPlanKeySchema,
   discountCode: z.string().trim().toUpperCase().max(32).optional(),
 });
 

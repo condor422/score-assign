@@ -20,6 +20,7 @@ const schema = z.object({
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   EXTRA_CORS_ORIGINS: z.string().default(''),
   BILLING_PROVIDER: z.enum(['stub']).default('stub'),
+  MONTHLY_PRICE_CENTS: z.coerce.number().int().default(1200),
   ANNUAL_PRICE_CENTS: z.coerce.number().int().default(9600),
   TRIAL_DAYS: z.coerce.number().int().default(7),
   EMAIL_PROVIDER: z.enum(['log']).default('log'),

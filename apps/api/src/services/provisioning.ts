@@ -9,6 +9,7 @@ import {
 } from '@score-assign/shared';
 import { config } from '../config.js';
 import { getBaseConnection } from '../db/connection.js';
+import { listPriceCents } from './billing.js';
 import { getTenantModels, tenantDbName } from '../db/tenantRegistry.js';
 import { platformModels, type TenantDoc } from '../models/platform.js';
 import type { TenantModels } from '../models/tenant.js';
@@ -24,9 +25,9 @@ export async function ensurePlatformCatalog(): Promise<void> {
         $setOnInsert: {
           key: plan.key,
           name: plan.name,
-          priceCents: plan.key === 'annual' ? config.ANNUAL_PRICE_CENTS : plan.priceCents,
+          priceCents: plan.key === 'free' ? plan.priceCents : listPriceCents(plan.key),
           currency: 'usd',
-          interval: 'year',
+          interval: plan.interval,
           limits: plan.limits,
           active: true,
         },
@@ -41,6 +42,11 @@ export async function ensurePlatformCatalog(): Promise<void> {
       { upsert: true },
     );
   }
+  // Launch codes created before the monthly plan existed applied to annual only.
+  await DiscountCode.updateMany(
+    { code: { $in: seedDiscountCodes.map((c) => c.code) }, appliesToPlanKeys: ['annual'] },
+    { $set: { appliesToPlanKeys: ['monthly', 'annual'] } },
+  );
 }
 
 export interface ProvisionResult {

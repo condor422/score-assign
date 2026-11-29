@@ -450,6 +450,40 @@ describe('billing', () => {
     expect(usage.body.limits.maxParts).toBeGreaterThan(3);
   });
 
+  it('lists a $12 monthly plan next to the $96 annual plan', async () => {
+    const session = await signup('plans-co', 'Plans Co');
+    const plans = await request(app).get('/api/v1/billing/plans').set(auth(session)).expect(200);
+    const byKey = Object.fromEntries(
+      plans.body.plans.map((p: { key: string; priceCents: number; interval: string }) => [p.key, p]),
+    );
+    expect(byKey.monthly).toMatchObject({ priceCents: 1200, interval: 'month' });
+    expect(byKey.annual).toMatchObject({ priceCents: 9600, interval: 'year' });
+  });
+
+  it('quotes and activates the monthly plan with a discount and a one month period', async () => {
+    const session = await signup('monthly-co', 'Monthly Co');
+    const quote = await request(app)
+      .post('/api/v1/billing/quote')
+      .set(auth(session))
+      .send({ planKey: 'monthly', discountCode: 'TEACHER40' })
+      .expect(200);
+    expect(quote.body).toMatchObject({ planKey: 'monthly', listPriceCents: 1200, totalCents: 720 });
+
+    const checkout = await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(session))
+      .send({ planKey: 'monthly' })
+      .expect(201);
+    expect(checkout.body.quote.totalCents).toBe(1200);
+
+    const plans = await request(app).get('/api/v1/billing/plans').set(auth(session)).expect(200);
+    expect(plans.body.current).toMatchObject({ plan: 'monthly', status: 'active' });
+    const days = (new Date(plans.body.current.currentPeriodEnd).getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(27);
+    expect(days).toBeLessThan(32);
+    expect(plans.body.current.limits.maxParts).toBeGreaterThan(3);
+  });
+
   it('refuses a second redemption of a one-per-tenant code', async () => {
     const session = await signup('once-co', 'Once Co');
     await request(app)

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { planKeySchema } from './domain.js';
+import { planKeySchema, type PaidPlanKey, type PlanKey } from './domain.js';
 
 /** Caps enforced by the entitlements middleware on every create/import. */
 export interface PlanLimits {
@@ -33,6 +33,7 @@ export const annualLimits: PlanLimits = {
   maxSeats: 25,
 };
 
+export const MONTHLY_PRICE_CENTS = 1200;
 export const ANNUAL_PRICE_CENTS = 9600;
 export const TRIAL_DAYS = 7;
 
@@ -43,6 +44,13 @@ export const planCatalog = [
     priceCents: 0,
     interval: 'year' as const,
     limits: freeLimits,
+  },
+  {
+    key: 'monthly' as const,
+    name: 'Monthly',
+    priceCents: MONTHLY_PRICE_CENTS,
+    interval: 'month' as const,
+    limits: annualLimits,
   },
   {
     key: 'annual' as const,
@@ -74,7 +82,7 @@ export const discountCodeFieldsSchema = z.object({
   type: discountTypeSchema,
   /** Percent (1-100) when type is percent, otherwise cents off. */
   value: z.number().int().min(1),
-  appliesToPlanKeys: z.array(planKeySchema).default(['annual']),
+  appliesToPlanKeys: z.array(planKeySchema).default(['monthly', 'annual']),
   maxRedemptions: z.number().int().min(1).nullable().default(null),
   perTenantLimit: z.number().int().min(1).default(1),
   /** Student / teacher / 501c3 status must be reviewed before it applies. */
@@ -105,7 +113,7 @@ export const seedDiscountCodes: DiscountCodeInput[] = [
     category: 'student',
     type: 'percent',
     value: 30,
-    appliesToPlanKeys: ['annual'],
+    appliesToPlanKeys: ['monthly', 'annual'],
     maxRedemptions: null,
     perTenantLimit: 1,
     requiresVerification: true,
@@ -119,7 +127,7 @@ export const seedDiscountCodes: DiscountCodeInput[] = [
     category: 'teacher',
     type: 'percent',
     value: 40,
-    appliesToPlanKeys: ['annual'],
+    appliesToPlanKeys: ['monthly', 'annual'],
     maxRedemptions: null,
     perTenantLimit: 1,
     requiresVerification: true,
@@ -133,7 +141,7 @@ export const seedDiscountCodes: DiscountCodeInput[] = [
     category: 'nonprofit',
     type: 'percent',
     value: 50,
-    appliesToPlanKeys: ['annual'],
+    appliesToPlanKeys: ['monthly', 'annual'],
     maxRedemptions: null,
     perTenantLimit: 1,
     requiresVerification: true,
@@ -144,7 +152,7 @@ export const seedDiscountCodes: DiscountCodeInput[] = [
 ];
 
 export interface PriceQuote {
-  planKey: 'free' | 'annual';
+  planKey: PlanKey;
   listPriceCents: number;
   discountCents: number;
   totalCents: number;
@@ -156,10 +164,11 @@ export interface PriceQuote {
 export function quotePrice(
   listPriceCents: number,
   discount?: { code: string; label: string; type: 'percent' | 'fixed'; value: number } | null,
+  planKey: PaidPlanKey = 'annual',
 ): PriceQuote {
   if (!discount) {
     return {
-      planKey: 'annual',
+      planKey,
       listPriceCents,
       discountCents: 0,
       totalCents: listPriceCents,
@@ -171,11 +180,21 @@ export function quotePrice(
       : discount.value;
   const discountCents = Math.min(raw, listPriceCents);
   return {
-    planKey: 'annual',
+    planKey,
     listPriceCents,
     discountCents,
     totalCents: listPriceCents - discountCents,
     code: discount.code,
     label: discount.label,
   };
+}
+
+/** What a year on the annual plan saves over twelve monthly payments. */
+export function annualSavings(
+  monthlyCents: number,
+  annualCents: number,
+): { cents: number; percent: number } {
+  const yearOfMonthly = monthlyCents * 12;
+  const cents = Math.max(0, yearOfMonthly - annualCents);
+  return { cents, percent: yearOfMonthly > 0 ? Math.round((cents / yearOfMonthly) * 100) : 0 };
 }

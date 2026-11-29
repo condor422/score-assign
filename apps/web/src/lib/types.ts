@@ -6,7 +6,7 @@ export interface SessionResponse {
     slug: string;
     name: string;
     status: string;
-    plan: 'free' | 'annual';
+    plan: 'free' | 'monthly' | 'annual';
     trialEndsAt: string | null;
     trialExpired: boolean;
     limits: { maxParts: number; maxMusicians: number; maxSongs: number; maxSeats: number };
@@ -171,6 +171,8 @@ export interface PlansResponse {
     limits: Usage['limits'];
   };
 }
+
+export type PaidPlanKey = 'monthly' | 'annual';
 
 export interface Quote {
   listPriceCents: number;
