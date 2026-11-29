@@ -115,13 +115,20 @@ export async function seedTenantData(db: TenantModels): Promise<void> {
 export async function ensureDefaultInstruments(db: TenantModels): Promise<void> {
   const existing = await db.Instrument.find({}).lean();
   if (existing.length === 0) {
-    await db.Instrument.insertMany(
-      defaultInstruments.map((i) => ({ key: i.key, name: i.name, order: i.order, active: true })),
+    // Upserts, so signup seeding and the startup upgrade can safely overlap.
+    await db.Instrument.bulkWrite(
+      defaultInstruments.map((i) => ({
+        updateOne: {
+          filter: { key: i.key },
+          update: { $setOnInsert: { key: i.key, name: i.name, order: i.order, active: true } },
+          upsert: true,
+        },
+      })),
     );
     return;
   }
 
-  const byKey = new Map(existing.map((i) => [i.key, i]));
+  const byKey = new Map(existing.map((i) => [i.key, { order: i.order }]));
   const names = new Set(existing.map((i) => i.name.trim().toLowerCase()));
   for (const [index, instrument] of defaultInstruments.entries()) {
     if (byKey.has(instrument.key) || names.has(instrument.name.toLowerCase())) continue;
@@ -132,8 +139,12 @@ export async function ensureDefaultInstruments(db: TenantModels): Promise<void> 
       .find((d) => d !== undefined);
     const order = (previous?.order ?? 0) + 1;
     await db.Instrument.updateMany({ order: { $gte: order } }, { $inc: { order: 1 } });
-    const created = await db.Instrument.create({ key: instrument.key, name: instrument.name, order, active: true });
-    byKey.set(created.key, created.toObject());
+    await db.Instrument.updateOne(
+      { key: instrument.key },
+      { $setOnInsert: { key: instrument.key, name: instrument.name, order, active: true } },
+      { upsert: true },
+    );
+    byKey.set(instrument.key, { order });
   }
 }
 
