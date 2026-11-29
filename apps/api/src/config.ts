@@ -15,6 +15,9 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().default(30),
   APP_ROOT_DOMAIN: z.string().default('scoreassign.com'),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
+  // Proxies in front of the API that append to X-Forwarded-For: 1 for Cloud Run
+  // alone, 2 behind the external HTTPS load balancer.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   EXTRA_CORS_ORIGINS: z.string().default(''),
   BILLING_PROVIDER: z.enum(['stub']).default('stub'),
   ANNUAL_PRICE_CENTS: z.coerce.number().int().default(9600),

@@ -153,6 +153,12 @@ every tenant subdomain; everything else goes to `web`.
 The API resolves the tenant from the `Host` header. Serverless NEGs keep the
 original host, so do not add a host rewrite to the load balancer.
 
+The `api` service only accepts traffic from the load balancer
+(`--ingress=internal-and-cloud-load-balancing`), so its `run.app` URL returns
+404. That keeps `X-Forwarded-For` trustworthy: the load balancer appends the
+caller's IP and its own, so the API trusts two hops (`TRUST_PROXY_HOPS=2`) to
+rate-limit per caller rather than per load balancer.
+
 `deploy/setup-lb.sh` creates the static IP, Certificate Manager certificate
 (DNS authorization) and the load balancer, with HTTP redirected to HTTPS. It is
 safe to re-run, and it prints the records to add at your registrar:
