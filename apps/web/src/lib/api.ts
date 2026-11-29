@@ -36,13 +36,15 @@ export class ApiError extends Error {
  * fallback -- the API only trusts it for public, unauthenticated routes.
  */
 export function tenantSlugFromHost(): string | null {
-  const labels = window.location.hostname.toLowerCase().split('.');
+  const host = window.location.hostname.toLowerCase();
+  if (/^\d+(\.\d+){3}$/.test(host)) return null;
+  const labels = host.split('.');
   // <slug>.localhost in development, <slug>.<root domain> in production; the
   // bare root domain (scoreassign.com) names no tenant.
   const isTenantHost = labels.length >= 3 || (labels.length === 2 && labels[1] === 'localhost');
   if (!isTenantHost) return null;
   const first = labels[0]!;
-  if (['www', 'app', 'localhost', '127'].includes(first)) return null;
+  if (first === 'www' || first === 'app') return null;
   return first;
 }
 
