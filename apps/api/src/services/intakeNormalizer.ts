@@ -62,7 +62,9 @@ export function validateAndNormalize(
       value === null ||
       value === '' ||
       (Array.isArray(value) && value.length === 0);
-    if (field.required && empty) throw badRequest(`"${field.label}" is required`);
+    // The page hides the groups question while the workspace has no groups.
+    const answerable = field.role !== 'groups' || groups.length > 0;
+    if (field.required && empty && answerable) throw badRequest(`"${field.label}" is required`);
     if (empty) continue;
     assertFieldShape(field, value);
   }
