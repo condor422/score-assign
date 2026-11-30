@@ -113,6 +113,8 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
         adopt(await api<SessionResponse>('/auth/signup', { method: 'POST', body: input }));
       },
       async signOut() {
+        // A renewal in flight would otherwise set a fresh cookie after logout.
+        await renewing.current;
         await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
         setAccessToken(null);
         setTimedOut(false);
