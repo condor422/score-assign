@@ -42,6 +42,8 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   const [loading, setLoading] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
   const renewing = useRef<Promise<boolean> | null>(null);
+  const current = useRef<SessionResponse | null>(null);
+  current.current = session;
 
   const adopt = useCallback((next: SessionResponse) => {
     // Each workspace lives on its own subdomain. In production the refresh
@@ -69,6 +71,12 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   const renew = useCallback((): Promise<boolean> => {
     renewing.current ??= api<SessionResponse>('/auth/refresh', { method: 'POST' })
       .then((next) => {
+        // The shared cookie may now belong to someone who signed in elsewhere.
+        const mine = current.current;
+        if (!mine || next.user.id !== mine.user.id || next.tenant.id !== mine.tenant.id) {
+          expire();
+          return false;
+        }
         setAccessToken(next.accessToken);
         return true;
       })
