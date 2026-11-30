@@ -82,7 +82,7 @@ export function magicLinkEmail(params: {
   tenantSlug: string;
   token: string;
 }): EmailMessage {
-  const url = `https://${params.tenantSlug}.${config.APP_ROOT_DOMAIN}/musician/verify?token=${params.token}`;
+  const url = `https://${params.tenantSlug}.${config.APP_ROOT_DOMAIN}/musician/verify#token=${params.token}`;
   return {
     to: params.to,
     subject: 'Your part assignment sign-in link',
@@ -97,7 +97,7 @@ export function registrationUpdateEmail(params: {
   tenantSlug: string;
   token: string;
 }): EmailMessage {
-  const url = `https://${params.tenantSlug}.${config.APP_ROOT_DOMAIN}/confirm-registration?token=${params.token}`;
+  const url = `https://${params.tenantSlug}.${config.APP_ROOT_DOMAIN}/confirm-registration#token=${params.token}`;
   return {
     to: params.to,
     subject: `Confirm your registration changes for ${params.tenantName}`,
