@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
+import { GroupPicker } from '../components/GroupPicker';
+import { ProgramSettings } from '../components/ProgramSettings';
 import { SongCard } from '../components/SongCard';
-import type { Board, BoardPart, Instrument, Season, Song } from '../lib/types';
+import { useCurrentProgram } from '../lib/program';
+import type { Board, BoardPart, Group, Instrument, Song } from '../lib/types';
 
 type Difficulty = BoardPart['difficulty'];
 
@@ -10,6 +13,7 @@ export function ProgramPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [songTitle, setSongTitle] = useState('');
   const [composer, setComposer] = useState('');
+  const [songGroupIds, setSongGroupIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [expandedSongId, setExpandedSongId] = useState<string | null>(null);
   const [partForm, setPartForm] = useState({
@@ -21,8 +25,10 @@ export function ProgramPage(): JSX.Element {
     maxPlayers: 1,
   });
 
-  const seasons = useQuery({ queryKey: ['seasons'], queryFn: () => api<Season[]>('/seasons') });
-  const seasonId = seasons.data?.[0]?.id ?? null;
+  const { programs, program, setProgramId } = useCurrentProgram();
+  const seasonId = program?.id ?? null;
+  const allGroups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
+  const programGroups = (allGroups.data ?? []).filter((g) => program?.groupIds.includes(g.id));
   const instruments = useQuery({
     queryKey: ['instruments'],
     queryFn: () => api<Instrument[]>('/instruments'),
@@ -51,11 +57,16 @@ export function ProgramPage(): JSX.Element {
     mutationFn: () =>
       api<{ id: string }>(`/seasons/${seasonId}/songs`, {
         method: 'POST',
-        body: { title: songTitle, ...(composer ? { composer } : {}) },
+        body: {
+          title: songTitle,
+          ...(composer ? { composer } : {}),
+          groupIds: songGroupIds.filter((id) => program?.groupIds.includes(id)),
+        },
       }),
     onSuccess: () => {
       setSongTitle('');
       setComposer('');
+      setSongGroupIds([]);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ['songs', seasonId] });
     },
@@ -92,12 +103,18 @@ export function ProgramPage(): JSX.Element {
         </p>
       </div>
 
+      <ProgramSettings programs={programs ?? []} program={program} onSelect={setProgramId} />
+
       {error ? (
         <div className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
           {error}
         </div>
       ) : null}
 
+      {!program ? (
+        <div className="card text-sm text-slate-500">Create a program to start adding songs.</div>
+      ) : (
+      <>
       <div className="grid gap-4 md:grid-cols-2">
         <form
           className="card space-y-3"
@@ -130,6 +147,17 @@ export function ProgramPage(): JSX.Element {
               onChange={(e) => setComposer(e.target.value)}
             />
           </div>
+          {programGroups.length > 0 ? (
+            <div>
+              <span className="label">Played by</span>
+              <GroupPicker
+                groups={programGroups}
+                value={songGroupIds}
+                onChange={setSongGroupIds}
+                allLabel="All groups"
+              />
+            </div>
+          ) : null}
           <button className="btn-primary" type="submit" disabled={addSong.isPending}>
             Add song
           </button>
@@ -264,6 +292,7 @@ export function ProgramPage(): JSX.Element {
                 song={song}
                 parts={board.data?.parts.filter((p) => p.songId === song.id) ?? []}
                 instruments={instruments.data ?? []}
+                groups={programGroups}
                 expanded={expandedSongId === song.id}
                 onToggle={() => setExpandedSongId((id) => (id === song.id ? null : song.id))}
                 onChanged={refreshParts}
@@ -272,6 +301,8 @@ export function ProgramPage(): JSX.Element {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

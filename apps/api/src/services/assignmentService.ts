@@ -10,6 +10,7 @@ import {
 } from '@score-assign/shared';
 import type { TenantModels } from '../models/tenant.js';
 import { notFound } from '../middleware/errors.js';
+import { eligibleMusiciansBySong, programSongGroups } from './groups.js';
 
 export async function loadEngineInputs(
   db: TenantModels,
@@ -22,6 +23,8 @@ export async function loadEngineInputs(
       .lean(),
     db.Assignment.find({ seasonId: new Types.ObjectId(seasonId) }).lean(),
   ]);
+  const groupsBySong = await programSongGroups(db, seasonId);
+  const eligibleBySong = eligibleMusiciansBySong(groupsBySong, musicianDocs);
 
   return {
     musicians: musicianDocs.map((m) => ({
@@ -31,6 +34,7 @@ export async function loadEngineInputs(
       experienceLevel: m.experienceLevel,
       difficultyPreference: m.difficultyPreference,
       ...(m.maxAssignments ? { maxAssignments: m.maxAssignments } : {}),
+      groupIds: (m.groupIds ?? []).map(String),
     })),
     parts: partDocs.map((p) => ({
       id: String(p._id),
@@ -41,6 +45,10 @@ export async function loadEngineInputs(
       minPlayers: p.minPlayers,
       maxPlayers: p.maxPlayers,
       order: p.order,
+      groupIds: groupsBySong.get(String(p.songId)) ?? [],
+      ...(eligibleBySong.has(String(p.songId))
+        ? { eligibleMusicianIds: eligibleBySong.get(String(p.songId))! }
+        : {}),
     })),
     existing: assignmentDocs.map((a) => ({
       partId: String(a.partId),

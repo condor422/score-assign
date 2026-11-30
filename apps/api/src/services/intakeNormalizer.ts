@@ -19,6 +19,8 @@ export interface NormalizedIntake {
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
   notes: string | null;
+  /** Present only when the form asks which groups the musician plays in. */
+  groupIds?: string[];
 }
 
 function asString(value: unknown): string | null {
@@ -45,6 +47,7 @@ export function validateAndNormalize(
   form: Pick<IntakeFormDoc, 'fields'>,
   answers: Record<string, unknown>,
   instruments: Pick<InstrumentDoc, '_id' | 'name'>[],
+  groups: { _id: unknown }[] = [],
 ): NormalizedIntake {
   const fields = [...form.fields].sort((a, b) => a.order - b.order);
   const known = new Set(fields.map((f) => f.key));
@@ -59,7 +62,9 @@ export function validateAndNormalize(
       value === null ||
       value === '' ||
       (Array.isArray(value) && value.length === 0);
-    if (field.required && empty) throw badRequest(`"${field.label}" is required`);
+    // The page hides the groups question while the workspace has no groups.
+    const answerable = field.role !== 'groups' || groups.length > 0;
+    if (field.required && empty && answerable) throw badRequest(`"${field.label}" is required`);
     if (empty) continue;
     assertFieldShape(field, value);
   }
@@ -94,7 +99,14 @@ export function validateAndNormalize(
     experienceLevel: experienceLevelSchema.safeParse(experienceRaw).data ?? null,
     difficultyPreference: difficultySchema.safeParse(difficultyRaw).data ?? null,
     notes: asString(read('notes')),
+    ...(byRole.has('groups') ? { groupIds: normalizeGroups(read('groups'), groups) } : {}),
   };
+}
+
+function normalizeGroups(value: unknown, groups: { _id: unknown }[]): string[] {
+  if (!Array.isArray(value)) return [];
+  const valid = new Set(groups.map((g) => String(g._id)));
+  return [...new Set(value.map(String))].filter((id) => valid.has(id));
 }
 
 function assertFieldShape(field: FormField | IntakeFormDoc['fields'][number], value: unknown): void {

@@ -16,10 +16,11 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ApiError, api } from '../lib/api';
-import type { BoardPart, Instrument, Song } from '../lib/types';
+import type { BoardPart, Group, Instrument, Song } from '../lib/types';
+import { GroupPicker } from './GroupPicker';
 import { ChevronIcon, GripIcon, PencilIcon, TrashIcon } from './Icons';
 
 type Difficulty = BoardPart['difficulty'];
@@ -28,6 +29,8 @@ interface Props {
   song: Song;
   parts: BoardPart[];
   instruments: Instrument[];
+  /** Groups performing in the song's program. */
+  groups: Group[];
   expanded: boolean;
   onToggle(): void;
   /** Refetches parts after a change has been saved. */
@@ -245,10 +248,20 @@ function PartRow({
 }
 
 /** One song in the program; expands into its sortable part distribution. */
-export function SongCard({ song, parts, instruments, expanded, onToggle, onChanged }: Props): JSX.Element {
+export function SongCard({ song, parts, instruments, groups, expanded, onToggle, onChanged }: Props): JSX.Element {
   const [order, setOrder] = useState(parts.map((p) => p.id));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const songGroups = (song.groupIds ?? []).filter((id) => groups.some((g) => g.id === id));
+  const updateGroups = useMutation({
+    mutationFn: (groupIds: string[]) => api(`/songs/${song.id}`, { method: 'PATCH', body: { groupIds } }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ['songs'] });
+    },
+    onError: (caught: unknown) => setError(caught instanceof ApiError ? caught.message : 'Could not save groups'),
+  });
   const partsKey = parts.map((p) => p.id).join(',');
   useEffect(() => setOrder(partsKey ? partsKey.split(',') : []), [partsKey]);
 
@@ -314,6 +327,17 @@ export function SongCard({ song, parts, instruments, expanded, onToggle, onChang
         <div>
           <h3 className="font-semibold text-charcoal">{song.title}</h3>
           {song.composer ? <p className="text-xs text-slate-500">{song.composer}</p> : null}
+          {groups.length > 0 ? (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {(songGroups.length === 0 ? ['All groups'] : groups.filter((g) => songGroups.includes(g.id)).map((g) => g.name)).map(
+                (name) => (
+                  <span key={name} className="rounded-full bg-teal/10 px-2 py-0.5 text-xs font-medium text-teal">
+                    {name}
+                  </span>
+                ),
+              )}
+            </p>
+          ) : null}
           <p className="mt-1 text-xs text-slate-600">
             {parts.length} part{parts.length === 1 ? '' : 's'} · {minNeeded} player
             {minNeeded === 1 ? '' : 's'} needed · {assigned} assigned
@@ -327,6 +351,18 @@ export function SongCard({ song, parts, instruments, expanded, onToggle, onChang
           {error ? (
             <div className="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
               {error}
+            </div>
+          ) : null}
+          {groups.length > 0 ? (
+            <div className="mb-3">
+              <span className="label">Played by</span>
+              <GroupPicker
+                groups={groups}
+                value={songGroups}
+                onChange={(next) => updateGroups.mutate(next)}
+                allLabel="All groups"
+                disabled={updateGroups.isPending}
+              />
             </div>
           ) : null}
           {ordered.length === 0 ? (

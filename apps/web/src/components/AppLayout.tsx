@@ -1,6 +1,8 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { useSession } from '../auth/SessionContext';
+import type { HelpTopic } from '../lib/help';
+import { HelpButton } from './HelpButton';
 import { Logo } from './Logo';
 import { TrialBanner } from './TrialBanner';
 
@@ -13,8 +15,17 @@ const navItems = [
   { to: '/billing', label: 'Plan' },
 ];
 
+const topicByPath: Record<string, HelpTopic> = {
+  '/program': 'program',
+  '/musicians': 'musicians',
+  '/assignments': 'assignments',
+  '/form': 'form',
+  '/billing': 'billing',
+};
+
 export function AppLayout(): JSX.Element {
   const { session, signOut } = useSession();
+  const { pathname } = useLocation();
 
   return (
     <div className="min-h-screen">
@@ -59,6 +70,7 @@ export function AppLayout(): JSX.Element {
         <TrialBanner />
         <Outlet />
       </main>
+      <HelpButton topic={topicByPath[pathname.replace(/\/+$/, '')] ?? 'overview'} />
     </div>
   );
 }

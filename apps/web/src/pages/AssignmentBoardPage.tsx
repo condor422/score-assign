@@ -14,7 +14,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ApiError, api } from '../lib/api';
-import type { Board, BoardAssignment, BoardPart, RunStats, RunWarning, Season } from '../lib/types';
+import { formatProgramDate, useCurrentProgram } from '../lib/program';
+import type { Board, BoardAssignment, BoardPart, RunStats, RunWarning } from '../lib/types';
 
 const POOL_ID = 'pool';
 
@@ -162,8 +163,8 @@ export function AssignmentBoardPage(): JSX.Element {
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
-  const seasons = useQuery({ queryKey: ['seasons'], queryFn: () => api<Season[]>('/seasons') });
-  const seasonId = seasons.data?.[0]?.id ?? null;
+  const { programs, program, setProgramId } = useCurrentProgram();
+  const seasonId = program?.id ?? null;
 
   const board = useQuery({
     queryKey: ['board', seasonId],
@@ -291,6 +292,24 @@ export function AssignmentBoardPage(): JSX.Element {
             Nothing is assigned until you run it. Drag a card to move a musician; locked cards survive a
             re-run.
           </p>
+          {programs && programs.length > 1 ? (
+            <select
+              className="input mt-2 max-w-xs"
+              aria-label="Program"
+              value={program?.id ?? ''}
+              onChange={(e) => setProgramId(e.target.value)}
+            >
+              {programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} — {formatProgramDate(p.concertDate)}
+                </option>
+              ))}
+            </select>
+          ) : program ? (
+            <p className="mt-1 text-sm text-slate-700">
+              {program.name} — {formatProgramDate(program.concertDate)}
+            </p>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <button className="btn-primary" type="button" disabled={run.isPending} onClick={() => run.mutate()}>
