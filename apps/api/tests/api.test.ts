@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MongoMemoryServer } from "mongodb-memory-server";
-import request from "supertest";
-import type { Express } from "express";
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import request from 'supertest';
+import type { Express } from 'express';
 
-process.env.NODE_ENV = "test";
+process.env.NODE_ENV = 'test';
 
 let mongo: MongoMemoryServer;
 // The app is imported only after the environment points at the in-memory
@@ -17,204 +17,164 @@ interface Session {
 
 async function signup(slug: string, name: string): Promise<Session> {
   const response = await request(app)
-    .post("/api/v1/auth/signup")
+    .post('/api/v1/auth/signup')
     .send({
       organizationName: name,
       slug,
       name: `${name} Director`,
       email: `owner@${slug}.example.org`,
-      password: "SuperSecret123",
+      password: 'SuperSecret123',
     })
     .expect(201);
   return { accessToken: response.body.accessToken, slug };
 }
 
-const auth = (session: Session) => ({
-  Authorization: `Bearer ${session.accessToken}`,
-});
+const auth = (session: Session) => ({ Authorization: `Bearer ${session.accessToken}` });
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongo.getUri();
-  process.env.PLATFORM_DB_NAME = "test_platform";
-  process.env.TENANT_DB_PREFIX = "test_tenant_";
-  process.env.JWT_ACCESS_SECRET = "test-access-secret-value-1234567890";
-  process.env.JWT_REFRESH_SECRET = "test-refresh-secret-value-1234567890";
+  process.env.PLATFORM_DB_NAME = 'test_platform';
+  process.env.TENANT_DB_PREFIX = 'test_tenant_';
+  process.env.JWT_ACCESS_SECRET = 'test-access-secret-value-1234567890';
+  process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-value-1234567890';
 
-  const { connect } = await import("../src/db/connection.js");
-  const { ensurePlatformCatalog } =
-    await import("../src/services/provisioning.js");
+  const { connect } = await import('../src/db/connection.js');
+  const { ensurePlatformCatalog } = await import('../src/services/provisioning.js');
   await connect(mongo.getUri());
   await ensurePlatformCatalog();
-  app = (await import("../src/app.js")).createApp();
+  app = (await import('../src/app.js')).createApp();
 }, 180_000);
 
 afterAll(async () => {
-  const { disconnect } = await import("../src/db/connection.js");
+  const { disconnect } = await import('../src/db/connection.js');
   await disconnect();
   await mongo.stop();
 });
 
-describe("signup and provisioning", () => {
-  it("provisions a workspace seeded with instruments, a season and a draft form", async () => {
-    const session = await signup("choir-a", "Choir A");
+describe('signup and provisioning', () => {
+  it('provisions a workspace seeded with instruments, a season and a draft form', async () => {
+    const session = await signup('choir-a', 'Choir A');
 
     const instruments = await request(app)
-      .get("/api/v1/instruments")
+      .get('/api/v1/instruments')
       .set(auth(session))
       .expect(200);
     expect(instruments.body.map((i: { name: string }) => i.name)).toEqual([
-      "Piccolo",
-      "E-flat Flute",
-      "C Flute",
-      "Alto Flute",
-      "Bass Flute",
-      "Contrabass Flute",
+      'Piccolo',
+      'E-flat Flute',
+      'C Flute',
+      'Alto Flute',
+      'Bass Flute',
+      'Contrabass Flute',
     ]);
 
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     expect(seasons.body).toHaveLength(1);
 
-    const forms = await request(app)
-      .get("/api/v1/forms")
-      .set(auth(session))
-      .expect(200);
-    expect(forms.body[0].status).toBe("draft");
+    const forms = await request(app).get('/api/v1/forms').set(auth(session)).expect(200);
+    expect(forms.body[0].status).toBe('draft');
     // The seeded form is the ranked-preference flute choir template.
     expect(forms.body[0].fieldCount).toBeGreaterThan(5);
   });
 
-  it("starts the tenant on a 7 day trial", async () => {
-    const session = await signup("choir-trial", "Choir Trial");
-    const plans = await request(app)
-      .get("/api/v1/billing/plans")
-      .set(auth(session))
-      .expect(200);
-    expect(plans.body.current.status).toBe("trialing");
-    const days =
-      (new Date(plans.body.current.trialEndsAt).getTime() - Date.now()) /
-      86_400_000;
+  it('starts the tenant on a 7 day trial', async () => {
+    const session = await signup('choir-trial', 'Choir Trial');
+    const plans = await request(app).get('/api/v1/billing/plans').set(auth(session)).expect(200);
+    expect(plans.body.current.status).toBe('trialing');
+    const days = (new Date(plans.body.current.trialEndsAt).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(6.5);
     expect(days).toBeLessThan(7.5);
   });
 
-  it("rejects a duplicate workspace slug", async () => {
-    await signup("choir-dupe", "Choir Dupe");
+  it('rejects a duplicate workspace slug', async () => {
+    await signup('choir-dupe', 'Choir Dupe');
     await request(app)
-      .post("/api/v1/auth/signup")
+      .post('/api/v1/auth/signup')
       .send({
-        organizationName: "Another",
-        slug: "choir-dupe",
-        name: "Someone",
-        email: "other@example.org",
-        password: "SuperSecret123",
+        organizationName: 'Another',
+        slug: 'choir-dupe',
+        name: 'Someone',
+        email: 'other@example.org',
+        password: 'SuperSecret123',
       })
       .expect(409);
   });
 
-  it("rejects a reserved workspace slug", async () => {
+  it('rejects a reserved workspace slug', async () => {
     await request(app)
-      .post("/api/v1/auth/signup")
+      .post('/api/v1/auth/signup')
       .send({
-        organizationName: "Admin Co",
-        slug: "admin",
-        name: "Someone",
-        email: "admin-co@example.org",
-        password: "SuperSecret123",
+        organizationName: 'Admin Co',
+        slug: 'admin',
+        name: 'Someone',
+        email: 'admin-co@example.org',
+        password: 'SuperSecret123',
       })
       .expect(409);
   });
-  it("adds new default instruments to existing workspaces in catalog order", async () => {
-    const session = await signup("choir-legacy", "Choir Legacy");
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
-    const { getTenantModels } = await import("../src/db/tenantRegistry.js");
-    const { upgradeExistingTenants } =
-      await import("../src/services/provisioning.js");
-    const tenant = await platformModels(getBaseConnection())
-      .Tenant.findOne({ slug: "choir-legacy" })
-      .lean();
+  it('adds new default instruments to existing workspaces in catalog order', async () => {
+    const session = await signup('choir-legacy', 'Choir Legacy');
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { upgradeExistingTenants } = await import('../src/services/provisioning.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'choir-legacy' }).lean();
     const db = getTenantModels(tenant!.dbName);
 
     // Recreate a workspace provisioned before E-flat Flute existed, with a custom instrument.
-    await db.Instrument.deleteOne({ key: "e_flat_flute" });
-    await db.Instrument.updateMany(
-      { order: { $gt: 2 } },
-      { $inc: { order: -1 } },
-    );
-    await db.Instrument.create({
-      key: "harp",
-      name: "Harp",
-      order: 6,
-      active: true,
-    });
+    await db.Instrument.deleteOne({ key: 'e_flat_flute' });
+    await db.Instrument.updateMany({ order: { $gt: 2 } }, { $inc: { order: -1 } });
+    await db.Instrument.create({ key: 'harp', name: 'Harp', order: 6, active: true });
 
     await upgradeExistingTenants();
     await upgradeExistingTenants();
 
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
     expect(instruments.body.map((i: { name: string }) => i.name)).toEqual([
-      "Piccolo",
-      "E-flat Flute",
-      "C Flute",
-      "Alto Flute",
-      "Bass Flute",
-      "Contrabass Flute",
-      "Harp",
+      'Piccolo',
+      'E-flat Flute',
+      'C Flute',
+      'Alto Flute',
+      'Bass Flute',
+      'Contrabass Flute',
+      'Harp',
     ]);
   });
 });
 
-describe("tenant isolation", () => {
-  it("does not leak one tenant\u2019s musicians to another", async () => {
-    const a = await signup("iso-a", "Iso A");
-    const b = await signup("iso-b", "Iso B");
+describe('tenant isolation', () => {
+  it('does not leak one tenant\u2019s musicians to another', async () => {
+    const a = await signup('iso-a', 'Iso A');
+    const b = await signup('iso-b', 'Iso B');
 
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(a))
-      .expect(200);
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(a)).expect(200);
     await request(app)
-      .post("/api/v1/musicians")
+      .post('/api/v1/musicians')
       .set(auth(a))
       .send({
-        name: "Only In A",
-        email: "only-in-a@example.org",
+        name: 'Only In A',
+        email: 'only-in-a@example.org',
         instruments: [{ instrumentId: instruments.body[1].id, rank: 1 }],
       })
       .expect(201);
 
-    const fromA = await request(app)
-      .get("/api/v1/musicians")
-      .set(auth(a))
-      .expect(200);
-    const fromB = await request(app)
-      .get("/api/v1/musicians")
-      .set(auth(b))
-      .expect(200);
+    const fromA = await request(app).get('/api/v1/musicians').set(auth(a)).expect(200);
+    const fromB = await request(app).get('/api/v1/musicians').set(auth(b)).expect(200);
 
     expect(fromA.body).toHaveLength(1);
     expect(fromB.body).toHaveLength(0);
   });
 
-  it("refuses requests without a token", async () => {
-    await request(app).get("/api/v1/musicians").expect(401);
+  it('refuses requests without a token', async () => {
+    await request(app).get('/api/v1/musicians').expect(401);
   });
 });
 
-describe("public intake", () => {
-  it("stores the raw submission and derives a musician record", async () => {
-    const session = await signup("intake-co", "Intake Co");
-    const forms = await request(app)
-      .get("/api/v1/forms")
-      .set(auth(session))
-      .expect(200);
+describe('public intake', () => {
+  it('stores the raw submission and derives a musician record', async () => {
+    const session = await signup('intake-co', 'Intake Co');
+    const forms = await request(app).get('/api/v1/forms').set(auth(session)).expect(200);
     const form = await request(app)
       .get(`/api/v1/forms/${forms.body[0].id}`)
       .set(auth(session))
@@ -224,142 +184,111 @@ describe("public intake", () => {
     await request(app)
       .put(`/api/v1/forms/${forms.body[0].id}`)
       .set(auth(session))
-      .send({ ...form.body, status: "open" })
+      .send({ ...form.body, status: 'open' })
       .expect(200);
 
     const publicForm = await request(app)
-      .get("/api/v1/public/forms/registration")
-      .set("x-tenant-slug", "intake-co")
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'intake-co')
       .expect(200);
-    const flute = publicForm.body.instruments.find(
-      (i: { name: string }) => i.name === "C Flute",
-    );
-    const piccolo = publicForm.body.instruments.find(
-      (i: { name: string }) => i.name === "Piccolo",
-    );
+    const flute = publicForm.body.instruments.find((i: { name: string }) => i.name === 'C Flute');
+    const piccolo = publicForm.body.instruments.find((i: { name: string }) => i.name === 'Piccolo');
 
     await request(app)
-      .post("/api/v1/public/forms/registration/responses")
-      .set("x-tenant-slug", "intake-co")
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'intake-co')
       .send({
         answers: {
-          name: "Ranked Player",
-          email: "ranked@example.org",
-          phone: "602-555-0111",
-          member_status: "yes",
-          rehearsal_attendance: "yes",
+          name: 'Ranked Player',
+          email: 'ranked@example.org',
+          phone: '602-555-0111',
+          member_status: 'yes',
+          rehearsal_attendance: 'yes',
           // Drag order: piccolo first, C flute second.
           instruments: [piccolo.id, flute.id],
-          doubling: "yes",
-          experience: "advanced",
-          difficulty: "challenging",
+          doubling: 'yes',
+          experience: 'advanced',
+          difficulty: 'challenging',
         },
       })
       .expect(201);
 
-    const musicians = await request(app)
-      .get("/api/v1/musicians")
-      .set(auth(session))
-      .expect(200);
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
     expect(musicians.body).toHaveLength(1);
     expect(musicians.body[0].instruments).toEqual([
       { instrumentId: piccolo.id, rank: 1 },
       { instrumentId: flute.id, rank: 2 },
     ]);
     expect(musicians.body[0].willingToDouble).toBe(true);
-    expect(musicians.body[0].experienceLevel).toBe("advanced");
+    expect(musicians.body[0].experienceLevel).toBe('advanced');
 
     const responses = await request(app)
       .get(`/api/v1/forms/${forms.body[0].id}/responses`)
       .set(auth(session))
       .expect(200);
     // The verbatim answers are kept alongside the derived projection.
-    expect(responses.body[0].answers.member_status).toBe("yes");
+    expect(responses.body[0].answers.member_status).toBe('yes');
   });
 
-  it("rejects a submission missing a required answer", async () => {
+  it('rejects a submission missing a required answer', async () => {
     await request(app)
-      .post("/api/v1/public/forms/registration/responses")
-      .set("x-tenant-slug", "intake-co")
-      .send({ answers: { name: "No Email" } })
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ answers: { name: 'No Email' } })
       .expect(400);
   });
 
-  it("refuses a closed form", async () => {
-    const session = await signup("closed-co", "Closed Co");
+  it('refuses a closed form', async () => {
+    const session = await signup('closed-co', 'Closed Co');
     void session;
     await request(app)
-      .get("/api/v1/public/forms/registration")
-      .set("x-tenant-slug", "closed-co")
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'closed-co')
       .expect(403);
   });
 });
 
-describe("groups", () => {
-  it("limits each song to musicians in its groups and cleans up on delete", async () => {
-    const session = await signup("group-co", "Group Co");
-    const api = (
-      method: "get" | "post" | "patch" | "put" | "delete",
-      url: string,
-    ) => request(app)[method](`/api/v1${url}`).set(auth(session));
-    const instruments = await api("get", "/instruments").expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
+describe('groups', () => {
+  it('limits each song to musicians in its groups and cleans up on delete', async () => {
+    const session = await signup('group-co', 'Group Co');
+    const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const instruments = await api('get', '/instruments').expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
 
-    const monday = (
-      await api("post", "/groups").send({ name: "Monday" }).expect(201)
-    ).body.id;
-    const wednesday = (
-      await api("post", "/groups").send({ name: "Wednesday" }).expect(201)
-    ).body.id;
-    const chamber = (
-      await api("post", "/groups").send({ name: "Chamber" }).expect(201)
-    ).body.id;
-    expect(
-      (await api("get", "/groups").expect(200)).body.map(
-        (g: { name: string }) => g.name,
-      ),
-    ).toEqual(["Chamber", "Monday", "Wednesday"]);
+    const monday = (await api('post', '/groups').send({ name: 'Monday' }).expect(201)).body.id;
+    const wednesday = (await api('post', '/groups').send({ name: 'Wednesday' }).expect(201)).body.id;
+    const chamber = (await api('post', '/groups').send({ name: 'Chamber' }).expect(201)).body.id;
+    expect((await api('get', '/groups').expect(200)).body.map((g: { name: string }) => g.name)).toEqual([
+      'Chamber',
+      'Monday',
+      'Wednesday',
+    ]);
 
-    const program = await api("post", "/seasons")
-      .send({
-        name: "Christmas 2026",
-        concertDate: "2026-12-23",
-        groupIds: [monday, wednesday],
-      })
+    const program = await api('post', '/seasons')
+      .send({ name: 'Christmas 2026', concertDate: '2026-12-23', groupIds: [monday, wednesday] })
       .expect(201);
     const seasonId = program.body.id;
 
     // A song may only pick groups that perform in its program.
-    await api("post", `/seasons/${seasonId}/songs`)
-      .send({ title: "Bad", groupIds: [chamber] })
-      .expect(400);
-    const mondayOnly = await api("post", `/seasons/${seasonId}/songs`)
-      .send({ title: "Monday Piece", groupIds: [monday] })
+    await api('post', `/seasons/${seasonId}/songs`).send({ title: 'Bad', groupIds: [chamber] }).expect(400);
+    const mondayOnly = await api('post', `/seasons/${seasonId}/songs`)
+      .send({ title: 'Monday Piece', groupIds: [monday] })
       .expect(201);
-    const combined = await api("post", `/seasons/${seasonId}/songs`)
-      .send({ title: "Combined" })
-      .expect(201);
+    const combined = await api('post', `/seasons/${seasonId}/songs`).send({ title: 'Combined' }).expect(201);
     for (const songId of [mondayOnly.body.id, combined.body.id]) {
-      await api("post", `/seasons/${seasonId}/parts/bulk`)
-        .send({
-          songId,
-          instrumentId: flute,
-          count: 1,
-          minPlayers: 1,
-          maxPlayers: 2,
-        })
+      await api('post', `/seasons/${seasonId}/parts/bulk`)
+        .send({ songId, instrumentId: flute, count: 1, minPlayers: 1, maxPlayers: 2 })
         .expect(201);
     }
 
     const ids: Record<string, string> = {};
     for (const [name, groupIds] of [
-      ["Mona", [monday]],
-      ["Wes", [wednesday]],
-      ["Both", [monday, wednesday]],
+      ['Mona', [monday]],
+      ['Wes', [wednesday]],
+      ['Both', [monday, wednesday]],
     ] as const) {
-      const created = await api("post", "/musicians")
+      const created = await api('post', '/musicians')
         .send({
           name,
           email: `${name.toLowerCase()}@group-co.example.org`,
@@ -370,107 +299,67 @@ describe("groups", () => {
       ids[name] = created.body.id;
     }
 
-    await api("post", `/seasons/${seasonId}/runs`)
-      .send({ fillToMaxPlayers: true })
-      .expect(201);
-    const board = await api("get", `/seasons/${seasonId}/board`).expect(200);
+    await api('post', `/seasons/${seasonId}/runs`).send({ fillToMaxPlayers: true }).expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
     const playersOn = (songId: string) =>
       board.body.parts
         .filter((p: { songId: string }) => p.songId === songId)
-        .flatMap((p: { assignments: { musicianId: string }[] }) =>
-          p.assignments.map((a) => a.musicianId),
-        );
-    for (const id of playersOn(mondayOnly.body.id))
-      expect([ids.Mona, ids.Both]).toContain(id);
+        .flatMap((p: { assignments: { musicianId: string }[] }) => p.assignments.map((a) => a.musicianId));
+    for (const id of playersOn(mondayOnly.body.id)) expect([ids.Mona, ids.Both]).toContain(id);
     expect(playersOn(mondayOnly.body.id)).not.toContain(ids.Wes);
 
-    const partOnMonday = board.body.parts.find(
-      (p: { songId: string }) => p.songId === mondayOnly.body.id,
-    ).id;
-    const move = await api("post", `/seasons/${seasonId}/assignments`)
+    const partOnMonday = board.body.parts.find((p: { songId: string }) => p.songId === mondayOnly.body.id).id;
+    const move = await api('post', `/seasons/${seasonId}/assignments`)
       .send({ partId: partOnMonday, musicianId: ids.Wes })
       .expect(201);
-    expect(move.body.warnings.map((w: { code: string }) => w.code)).toContain(
-      "outside_groups",
-    );
+    expect(move.body.warnings.map((w: { code: string }) => w.code)).toContain('outside_groups');
 
     // Removing Monday from the program also removes it from its songs.
-    await api("patch", `/seasons/${seasonId}`)
-      .send({ groupIds: [wednesday] })
-      .expect(200);
-    const songs = await api("get", `/seasons/${seasonId}/songs`).expect(200);
-    expect(
-      songs.body.find((s: { id: string }) => s.id === mondayOnly.body.id)
-        .groupIds,
-    ).toEqual([]);
+    await api('patch', `/seasons/${seasonId}`).send({ groupIds: [wednesday] }).expect(200);
+    const songs = await api('get', `/seasons/${seasonId}/songs`).expect(200);
+    expect(songs.body.find((s: { id: string }) => s.id === mondayOnly.body.id).groupIds).toEqual([]);
 
-    await api("put", `/musicians/${ids.Mona}/groups`)
-      .send({ groupIds: [monday, chamber] })
-      .expect(200);
-    await api("delete", `/groups/${monday}`).expect(204);
-    const musicians = await api("get", "/musicians").expect(200);
-    expect(
-      musicians.body.find((m: { id: string }) => m.id === ids.Mona).groupIds,
-    ).toEqual([chamber]);
-    expect(
-      musicians.body.find((m: { id: string }) => m.id === ids.Both).groupIds,
-    ).toEqual([wednesday]);
+    await api('put', `/musicians/${ids.Mona}/groups`).send({ groupIds: [monday, chamber] }).expect(200);
+    await api('delete', `/groups/${monday}`).expect(204);
+    const musicians = await api('get', '/musicians').expect(200);
+    expect(musicians.body.find((m: { id: string }) => m.id === ids.Mona).groupIds).toEqual([chamber]);
+    expect(musicians.body.find((m: { id: string }) => m.id === ids.Both).groupIds).toEqual([wednesday]);
     // A deleted group's id is dropped rather than failing the whole save.
-    const stale = await api("put", `/musicians/${ids.Mona}/groups`)
-      .send({ groupIds: [monday, chamber] })
-      .expect(200);
+    const stale = await api('put', `/musicians/${ids.Mona}/groups`).send({ groupIds: [monday, chamber] }).expect(200);
     expect(stale.body.groupIds).toEqual([chamber]);
   });
 
-  it("balances workload per group and shows musicians their own groups first", async () => {
-    const session = await signup("pergroup-co", "Per Group Co");
-    const api = (
-      method: "get" | "post" | "patch" | "put" | "delete",
-      url: string,
-    ) => request(app)[method](`/api/v1${url}`).set(auth(session));
-    const instruments = await api("get", "/instruments").expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const monday = (
-      await api("post", "/groups").send({ name: "Monday" }).expect(201)
-    ).body.id;
-    const wednesday = (
-      await api("post", "/groups").send({ name: "Wednesday" }).expect(201)
-    ).body.id;
+  it('balances workload per group and shows musicians their own groups first', async () => {
+    const session = await signup('pergroup-co', 'Per Group Co');
+    const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const instruments = await api('get', '/instruments').expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const monday = (await api('post', '/groups').send({ name: 'Monday' }).expect(201)).body.id;
+    const wednesday = (await api('post', '/groups').send({ name: 'Wednesday' }).expect(201)).body.id;
     const seasonId = (
-      await api("post", "/seasons")
-        .send({ name: "Spring", groupIds: [monday, wednesday] })
-        .expect(201)
+      await api('post', '/seasons').send({ name: 'Spring', groupIds: [monday, wednesday] }).expect(201)
     ).body.id;
     const songIds: Record<string, string> = {};
     for (const [title, groupIds] of [
-      ["Monday Piece", [monday]],
-      ["Wednesday Piece", [wednesday]],
+      ['Monday Piece', [monday]],
+      ['Wednesday Piece', [wednesday]],
     ] as const) {
       songIds[title] = (
-        await api("post", `/seasons/${seasonId}/songs`)
-          .send({ title, groupIds })
-          .expect(201)
+        await api('post', `/seasons/${seasonId}/songs`).send({ title, groupIds }).expect(201)
       ).body.id;
-      await api("post", `/seasons/${seasonId}/parts/bulk`)
-        .send({
-          songId: songIds[title],
-          instrumentId: flute,
-          count: 2,
-          minPlayers: 1,
-          maxPlayers: 1,
-        })
+      await api('post', `/seasons/${seasonId}/parts/bulk`)
+        .send({ songId: songIds[title], instrumentId: flute, count: 2, minPlayers: 1, maxPlayers: 1 })
         .expect(201);
     }
     const ids: Record<string, string> = {};
     for (const [name, groupIds] of [
-      ["Both", [monday, wednesday]],
-      ["Mona", [monday]],
-      ["Wes", [wednesday]],
+      ['Both', [monday, wednesday]],
+      ['Mona', [monday]],
+      ['Wes', [wednesday]],
     ] as const) {
       ids[name] = (
-        await api("post", "/musicians")
+        await api('post', '/musicians')
           .send({
             name,
             email: `${name.toLowerCase()}@pergroup-co.example.org`,
@@ -481,29 +370,24 @@ describe("groups", () => {
       ).body.id;
     }
 
-    await api("post", `/seasons/${seasonId}/runs`).send({}).expect(201);
-    const board = await api("get", `/seasons/${seasonId}/board`).expect(200);
+    await api('post', `/seasons/${seasonId}/runs`).send({}).expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
     const held = (musicianId: string, songId: string) =>
       board.body.parts
         .filter((p: { songId: string }) => p.songId === songId)
-        .flatMap(
-          (p: { assignments: { musicianId: string }[] }) => p.assignments,
-        )
-        .filter((a: { musicianId: string }) => a.musicianId === musicianId)
-        .length;
+        .flatMap((p: { assignments: { musicianId: string }[] }) => p.assignments)
+        .filter((a: { musicianId: string }) => a.musicianId === musicianId).length;
     // Two parts per group and two members per group: one each, so "Both" plays twice.
-    expect(held(ids.Both!, songIds["Monday Piece"]!)).toBe(1);
-    expect(held(ids.Both!, songIds["Wednesday Piece"]!)).toBe(1);
-    expect(held(ids.Mona!, songIds["Monday Piece"]!)).toBe(1);
-    expect(held(ids.Wes!, songIds["Wednesday Piece"]!)).toBe(1);
+    expect(held(ids.Both!, songIds['Monday Piece']!)).toBe(1);
+    expect(held(ids.Both!, songIds['Wednesday Piece']!)).toBe(1);
+    expect(held(ids.Mona!, songIds['Monday Piece']!)).toBe(1);
+    expect(held(ids.Wes!, songIds['Wednesday Piece']!)).toBe(1);
 
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
-    const { getTenantModels } = await import("../src/db/tenantRegistry.js");
-    const { createOpaqueToken } = await import("../src/services/tokens.js");
-    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({
-      slug: "pergroup-co",
-    });
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'pergroup-co' });
     const db = getTenantModels(tenant!.dbName);
     const { token, hash } = createOpaqueToken();
     await db.MusicianLoginToken.create({
@@ -512,40 +396,26 @@ describe("groups", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     const verified = await request(app)
-      .post("/api/v1/musician-auth/verify")
-      .set("x-tenant-slug", "pergroup-co")
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'pergroup-co')
       .send({ token })
       .expect(200);
     const myParts = await request(app)
-      .get("/api/v1/musician/my-parts")
-      .set("Authorization", `Bearer ${verified.body.accessToken}`)
+      .get('/api/v1/musician/my-parts')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
       .expect(200);
     expect(myParts.body.musician.groupIds).toEqual([monday]);
-    expect(myParts.body.groups).toEqual([{ id: monday, name: "Monday" }]);
-    expect(
-      myParts.body.assignments.map((a: { groupIds: string[] }) => a.groupIds),
-    ).toEqual([[monday]]);
+    expect(myParts.body.groups).toEqual([{ id: monday, name: 'Monday' }]);
+    expect(myParts.body.assignments.map((a: { groupIds: string[] }) => a.groupIds)).toEqual([[monday]]);
   });
 
-  it("records groups from an intake form question", async () => {
-    const session = await signup("group-intake", "Group Intake");
+  it('records groups from an intake form question', async () => {
+    const session = await signup('group-intake', 'Group Intake');
     const monday = (
-      await request(app)
-        .post("/api/v1/groups")
-        .set(auth(session))
-        .send({ name: "Monday" })
-        .expect(201)
+      await request(app).post('/api/v1/groups').set(auth(session)).send({ name: 'Monday' }).expect(201)
     ).body.id;
-    const forms = await request(app)
-      .get("/api/v1/forms")
-      .set(auth(session))
-      .expect(200);
-    const form = (
-      await request(app)
-        .get(`/api/v1/forms/${forms.body[0].id}`)
-        .set(auth(session))
-        .expect(200)
-    ).body;
+    const forms = await request(app).get('/api/v1/forms').set(auth(session)).expect(200);
+    const form = (await request(app).get(`/api/v1/forms/${forms.body[0].id}`).set(auth(session)).expect(200)).body;
     await request(app)
       .put(`/api/v1/forms/${form.id}`)
       .set(auth(session))
@@ -553,79 +423,51 @@ describe("groups", () => {
         title: form.title,
         slug: form.slug,
         description: form.description,
-        status: "open",
+        status: 'open',
         confirmationMessage: form.confirmationMessage,
         fields: [
           ...form.fields,
-          {
-            key: "groups",
-            label: "Groups",
-            type: "checkbox",
-            role: "groups",
-            required: false,
-            options: [],
-            order: form.fields.length,
-          },
+          { key: 'groups', label: 'Groups', type: 'checkbox', role: 'groups', required: false, options: [], order: form.fields.length },
         ],
       })
       .expect(200);
 
     const publicForm = await request(app)
       .get(`/api/v1/public/forms/${form.slug}`)
-      .set("x-tenant-slug", "group-intake")
+      .set('x-tenant-slug', 'group-intake')
       .expect(200);
-    expect(publicForm.body.groups).toEqual([{ id: monday, name: "Monday" }]);
-    const answers: Record<string, unknown> = {
-      groups: [monday, "not-a-group"],
-    };
+    expect(publicForm.body.groups).toEqual([{ id: monday, name: 'Monday' }]);
+    const answers: Record<string, unknown> = { groups: [monday, 'not-a-group'] };
     for (const field of publicForm.body.form.fields) {
-      if (field.key === "groups" || !field.required) continue;
-      if (field.type === "instrument_ranking")
-        answers[field.key] = [publicForm.body.instruments[0].id];
-      else if (field.type === "email")
-        answers[field.key] = "joiner@example.org";
-      else if (field.type === "radio")
-        answers[field.key] = field.options[0].value;
-      else if (field.type === "checkbox")
-        answers[field.key] = [field.options[0].value];
-      else if (field.type === "boolean") answers[field.key] = true;
-      else
-        answers[field.key] = field.type === "phone" ? "555-123-4567" : "Joiner";
+      if (field.key === 'groups' || !field.required) continue;
+      if (field.type === 'instrument_ranking') answers[field.key] = [publicForm.body.instruments[0].id];
+      else if (field.type === 'email') answers[field.key] = 'joiner@example.org';
+      else if (field.type === 'radio') answers[field.key] = field.options[0].value;
+      else if (field.type === 'checkbox') answers[field.key] = [field.options[0].value];
+      else if (field.type === 'boolean') answers[field.key] = true;
+      else answers[field.key] = field.type === 'phone' ? '555-123-4567' : 'Joiner';
     }
     await request(app)
       .post(`/api/v1/public/forms/${form.slug}/responses`)
-      .set("x-tenant-slug", "group-intake")
+      .set('x-tenant-slug', 'group-intake')
       .send({ answers })
       .expect(201);
-    const musicians = await request(app)
-      .get("/api/v1/musicians")
-      .set(auth(session))
-      .expect(200);
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
     expect(musicians.body[0].groupIds).toEqual([monday]);
   });
 });
 
-describe("song part distribution", () => {
-  it("edits a part and reorders a song without moving other songs", async () => {
-    const session = await signup("order-co", "Order Co");
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const alto = instruments.body.find(
-      (i: { name: string }) => i.name === "Alto Flute",
-    ).id;
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+describe('song part distribution', () => {
+  it('edits a part and reorders a song without moving other songs', async () => {
+    const session = await signup('order-co', 'Order Co');
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const alto = instruments.body.find((i: { name: string }) => i.name === 'Alto Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     const seasonId = seasons.body[0].id;
 
     const songIds: string[] = [];
-    for (const title of ["First Piece", "Second Piece"]) {
+    for (const title of ['First Piece', 'Second Piece']) {
       const song = await request(app)
         .post(`/api/v1/seasons/${seasonId}/songs`)
         .set(auth(session))
@@ -640,31 +482,15 @@ describe("song part distribution", () => {
     }
 
     const listParts = async () =>
-      (
-        await request(app)
-          .get(`/api/v1/seasons/${seasonId}/parts`)
-          .set(auth(session))
-          .expect(200)
-      ).body as {
-        id: string;
-        songId: string;
-        partNumber: number;
-        instrumentName: string;
-        minPlayers: number;
-        maxPlayers: number;
-      }[];
+      (await request(app).get(`/api/v1/seasons/${seasonId}/parts`).set(auth(session)).expect(200))
+        .body as { id: string; songId: string; partNumber: number; instrumentName: string; minPlayers: number; maxPlayers: number }[];
     const before = await listParts();
     const second = before.filter((p) => p.songId === songIds[1]);
 
     await request(app)
       .patch(`/api/v1/parts/${second[0]!.id}`)
       .set(auth(session))
-      .send({
-        instrumentId: alto,
-        minPlayers: 2,
-        maxPlayers: 4,
-        difficulty: "challenging",
-      })
+      .send({ instrumentId: alto, minPlayers: 2, maxPlayers: 4, difficulty: 'challenging' })
       .expect(200);
     await request(app)
       .patch(`/api/v1/parts/${second[0]!.id}`)
@@ -675,15 +501,12 @@ describe("song part distribution", () => {
     // Changing the instrument resets players' confirmations and moves the
     // assignment to the new instrument.
     const musician = await request(app)
-      .post("/api/v1/musicians")
+      .post('/api/v1/musicians')
       .set(auth(session))
       .send({
-        name: "Alto Player",
-        email: "alto@order-co.example.org",
-        instruments: [
-          { instrumentId: flute, rank: 1 },
-          { instrumentId: alto, rank: 2 },
-        ],
+        name: 'Alto Player',
+        email: 'alto@order-co.example.org',
+        instruments: [{ instrumentId: flute, rank: 1 }, { instrumentId: alto, rank: 2 }],
       })
       .expect(201);
     const target = second[1]!.id;
@@ -692,25 +515,16 @@ describe("song part distribution", () => {
       .set(auth(session))
       .send({ partId: target, musicianId: musician.body.id })
       .expect(201);
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
-    const { getTenantModels } = await import("../src/db/tenantRegistry.js");
-    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({
-      slug: "order-co",
-    });
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'order-co' });
     const db = getTenantModels(tenant!.dbName);
-    await db.Assignment.updateOne(
-      { _id: placed.body.id },
-      { $set: { "confirmation.status": "accepted" } },
-    );
-    await request(app)
-      .patch(`/api/v1/parts/${target}`)
-      .set(auth(session))
-      .send({ instrumentId: alto })
-      .expect(200);
+    await db.Assignment.updateOne({ _id: placed.body.id }, { $set: { 'confirmation.status': 'accepted' } });
+    await request(app).patch(`/api/v1/parts/${target}`).set(auth(session)).send({ instrumentId: alto }).expect(200);
     const moved = await db.Assignment.findById(placed.body.id).lean();
     expect(String(moved!.instrumentId)).toBe(alto);
-    expect(moved!.confirmation.status).toBe("pending");
+    expect(moved!.confirmation.status).toBe('pending');
 
     const reversed = [...second].reverse().map((p) => p.id);
     await request(app)
@@ -725,10 +539,7 @@ describe("song part distribution", () => {
       .expect(400);
 
     const after = await listParts();
-    expect(after.map((p) => p.id)).toEqual([
-      ...before.slice(0, 3).map((p) => p.id),
-      ...reversed,
-    ]);
+    expect(after.map((p) => p.id)).toEqual([...before.slice(0, 3).map((p) => p.id), ...reversed]);
 
     // Interleaved, duplicate order values (e.g. after deletes and re-adds)
     // must not let one song's reorder move another song's parts.
@@ -739,50 +550,32 @@ describe("song part distribution", () => {
       .send({ songId: songIds[0], instrumentId: alto, count: 1 })
       .expect(201);
     const withExtra = await listParts();
-    const firstIds = withExtra
-      .filter((p) => p.songId === songIds[0])
-      .map((p) => p.id);
+    const firstIds = withExtra.filter((p) => p.songId === songIds[0]).map((p) => p.id);
     await request(app)
       .put(`/api/v1/songs/${songIds[0]}/part-order`)
       .set(auth(session))
       .send({ partIds: [...firstIds].reverse() })
       .expect(204);
     const final = await listParts();
-    expect(
-      final.filter((p) => p.songId === songIds[1]).map((p) => p.id),
-    ).toEqual(reversed);
-    expect(
-      final.filter((p) => p.songId === songIds[0]).map((p) => p.id),
-    ).toEqual([...firstIds].reverse());
+    expect(final.filter((p) => p.songId === songIds[1]).map((p) => p.id)).toEqual(reversed);
+    expect(final.filter((p) => p.songId === songIds[0]).map((p) => p.id)).toEqual([...firstIds].reverse());
     expect(first.length).toBe(3);
-    expect(after[5]).toMatchObject({
-      instrumentName: "Alto Flute",
-      minPlayers: 2,
-      maxPlayers: 4,
-    });
+    expect(after[5]).toMatchObject({ instrumentName: 'Alto Flute', minPlayers: 2, maxPlayers: 4 });
   });
 });
 
-describe("assignment run and manual moves", () => {
-  it("assigns parts on demand, then supports a drag-and-drop move", async () => {
-    const session = await signup("run-co", "Run Co");
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+describe('assignment run and manual moves', () => {
+  it('assigns parts on demand, then supports a drag-and-drop move', async () => {
+    const session = await signup('run-co', 'Run Co');
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     const seasonId = seasons.body[0].id;
 
     const song = await request(app)
       .post(`/api/v1/seasons/${seasonId}/songs`)
       .set(auth(session))
-      .send({ title: "Test Piece" })
+      .send({ title: 'Test Piece' })
       .expect(201);
 
     await request(app)
@@ -791,13 +584,13 @@ describe("assignment run and manual moves", () => {
       .send({ songId: song.body.id, instrumentId: flute, count: 3 })
       .expect(201);
 
-    for (const name of ["Player One", "Player Two", "Player Three"]) {
+    for (const name of ['Player One', 'Player Two', 'Player Three']) {
       await request(app)
-        .post("/api/v1/musicians")
+        .post('/api/v1/musicians')
         .set(auth(session))
         .send({
           name,
-          email: `${name.toLowerCase().replace(/\s+/g, ".")}@example.org`,
+          email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.org`,
           instruments: [{ instrumentId: flute, rank: 1 }],
         })
         .expect(201);
@@ -824,57 +617,42 @@ describe("assignment run and manual moves", () => {
     const moved = await request(app)
       .patch(`/api/v1/assignments/${source.assignments[0].id}`)
       .set(auth(session))
-      .send({
-        partId: targetPart.id,
-        musicianId: source.assignments[0].musicianId,
-      })
+      .send({ partId: targetPart.id, musicianId: source.assignments[0].musicianId })
       .expect(200);
     // Part 2 already holds someone, so the director is warned about capacity.
-    expect(moved.body.warnings.map((w: { code: string }) => w.code)).toContain(
-      "over_capacity",
-    );
+    expect(moved.body.warnings.map((w: { code: string }) => w.code)).toContain('over_capacity');
 
     const after = await request(app)
       .get(`/api/v1/seasons/${seasonId}/board`)
       .set(auth(session))
       .expect(200);
-    const target = after.body.parts.find(
-      (p: { id: string }) => p.id === targetPart.id,
-    );
+    const target = after.body.parts.find((p: { id: string }) => p.id === targetPart.id);
     expect(target.assignments).toHaveLength(2);
   });
 
-  it("keeps locked assignments across a re-run and can revert a run", async () => {
-    const session = await signup("lock-co", "Lock Co");
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+  it('keeps locked assignments across a re-run and can revert a run', async () => {
+    const session = await signup('lock-co', 'Lock Co');
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     const seasonId = seasons.body[0].id;
     const song = await request(app)
       .post(`/api/v1/seasons/${seasonId}/songs`)
       .set(auth(session))
-      .send({ title: "Lockable" })
+      .send({ title: 'Lockable' })
       .expect(201);
     await request(app)
       .post(`/api/v1/seasons/${seasonId}/parts/bulk`)
       .set(auth(session))
       .send({ songId: song.body.id, instrumentId: flute, count: 2 })
       .expect(201);
-    for (const name of ["Lock A", "Lock B"]) {
+    for (const name of ['Lock A', 'Lock B']) {
       await request(app)
-        .post("/api/v1/musicians")
+        .post('/api/v1/musicians')
         .set(auth(session))
         .send({
           name,
-          email: `${name.toLowerCase().replace(/\s+/g, ".")}@example.org`,
+          email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.org`,
           instruments: [{ instrumentId: flute, rank: 1 }],
         })
         .expect(201);
@@ -909,9 +687,7 @@ describe("assignment run and manual moves", () => {
       .expect(200);
     const stillThere = afterRerun.body.parts
       .find((p: { id: string }) => p.id === board.body.parts[0].id)
-      .assignments.some(
-        (a: { musicianId: string }) => a.musicianId === pinned.musicianId,
-      );
+      .assignments.some((a: { musicianId: string }) => a.musicianId === pinned.musicianId);
     expect(stillThere).toBe(true);
 
     const reverted = await request(app)
@@ -922,34 +698,23 @@ describe("assignment run and manual moves", () => {
   });
 });
 
-describe("plan limits", () => {
-  it("blocks the 4th part and 11th musician once the trial has lapsed", async () => {
-    const session = await signup("limit-co", "Limit Co");
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
+describe('plan limits', () => {
+  it('blocks the 4th part and 11th musician once the trial has lapsed', async () => {
+    const session = await signup('limit-co', 'Limit Co');
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
     const { Tenant } = platformModels(getBaseConnection());
     // Expire the trial so free-tier caps take effect.
-    await Tenant.updateOne(
-      { slug: "limit-co" },
-      { $set: { trialEndsAt: new Date(Date.now() - 1000) } },
-    );
+    await Tenant.updateOne({ slug: 'limit-co' }, { $set: { trialEndsAt: new Date(Date.now() - 1000) } });
 
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     const seasonId = seasons.body[0].id;
     const song = await request(app)
       .post(`/api/v1/seasons/${seasonId}/songs`)
       .set(auth(session))
-      .send({ title: "Free Tier Piece" })
+      .send({ title: 'Free Tier Piece' })
       .expect(201);
 
     await request(app)
@@ -963,11 +728,11 @@ describe("plan limits", () => {
       .set(auth(session))
       .send({ songId: song.body.id, instrumentId: flute, partNumber: 4 })
       .expect(402);
-    expect(overParts.body.error.code).toBe("plan_limit_reached");
+    expect(overParts.body.error.code).toBe('plan_limit_reached');
 
     for (let i = 0; i < 10; i += 1) {
       await request(app)
-        .post("/api/v1/musicians")
+        .post('/api/v1/musicians')
         .set(auth(session))
         .send({
           name: `Free Player ${i}`,
@@ -977,27 +742,27 @@ describe("plan limits", () => {
         .expect(201);
     }
     await request(app)
-      .post("/api/v1/musicians")
+      .post('/api/v1/musicians')
       .set(auth(session))
       .send({
-        name: "One Too Many",
-        email: "one.too.many@example.org",
+        name: 'One Too Many',
+        email: 'one.too.many@example.org',
         instruments: [{ instrumentId: flute, rank: 1 }],
       })
       .expect(402);
   });
 });
 
-describe("billing", () => {
-  it("quotes each discount category against the $96 annual plan", async () => {
-    const session = await signup("discount-co", "Discount Co");
+describe('billing', () => {
+  it('quotes each discount category against the $96 annual plan', async () => {
+    const session = await signup('discount-co', 'Discount Co');
     for (const [code, total] of [
-      ["STUDENT30", 6720],
-      ["TEACHER40", 5760],
-      ["NONPROFIT50", 4800],
+      ['STUDENT30', 6720],
+      ['TEACHER40', 5760],
+      ['NONPROFIT50', 4800],
     ] as const) {
       const quote = await request(app)
-        .post("/api/v1/billing/quote")
+        .post('/api/v1/billing/quote')
         .set(auth(session))
         .send({ discountCode: code })
         .expect(200);
@@ -1006,124 +771,90 @@ describe("billing", () => {
     }
   });
 
-  it("rejects an unknown code", async () => {
-    const session = await signup("badcode-co", "Bad Code Co");
+  it('rejects an unknown code', async () => {
+    const session = await signup('badcode-co', 'Bad Code Co');
     await request(app)
-      .post("/api/v1/billing/quote")
+      .post('/api/v1/billing/quote')
       .set(auth(session))
-      .send({ discountCode: "NOPE" })
+      .send({ discountCode: 'NOPE' })
       .expect(400);
   });
 
-  it("activates the annual plan and lifts the free limits", async () => {
-    const session = await signup("upgrade-co", "Upgrade Co");
+  it('activates the annual plan and lifts the free limits', async () => {
+    const session = await signup('upgrade-co', 'Upgrade Co');
     const checkout = await request(app)
-      .post("/api/v1/billing/checkout")
+      .post('/api/v1/billing/checkout')
       .set(auth(session))
-      .send({ planKey: "annual", discountCode: "NONPROFIT50" })
+      .send({ planKey: 'annual', discountCode: 'NONPROFIT50' })
       .expect(201);
     expect(checkout.body.quote.totalCents).toBe(4800);
     expect(checkout.body.activated).toBe(true);
 
-    const usage = await request(app)
-      .get("/api/v1/usage")
-      .set(auth(session))
-      .expect(200);
-    expect(usage.body.plan).toBe("annual");
+    const usage = await request(app).get('/api/v1/usage').set(auth(session)).expect(200);
+    expect(usage.body.plan).toBe('annual');
     expect(usage.body.limits.maxParts).toBeGreaterThan(3);
   });
 
-  it("lists a $12 monthly plan next to the $96 annual plan", async () => {
-    const session = await signup("plans-co", "Plans Co");
-    const plans = await request(app)
-      .get("/api/v1/billing/plans")
-      .set(auth(session))
-      .expect(200);
+  it('lists a $12 monthly plan next to the $96 annual plan', async () => {
+    const session = await signup('plans-co', 'Plans Co');
+    const plans = await request(app).get('/api/v1/billing/plans').set(auth(session)).expect(200);
     const byKey = Object.fromEntries(
-      plans.body.plans.map(
-        (p: { key: string; priceCents: number; interval: string }) => [
-          p.key,
-          p,
-        ],
-      ),
+      plans.body.plans.map((p: { key: string; priceCents: number; interval: string }) => [p.key, p]),
     );
-    expect(byKey.monthly).toMatchObject({
-      priceCents: 1200,
-      interval: "month",
-    });
-    expect(byKey.annual).toMatchObject({ priceCents: 9600, interval: "year" });
+    expect(byKey.monthly).toMatchObject({ priceCents: 1200, interval: 'month' });
+    expect(byKey.annual).toMatchObject({ priceCents: 9600, interval: 'year' });
   });
 
-  it("quotes and activates the monthly plan with a discount and a one month period", async () => {
-    const session = await signup("monthly-co", "Monthly Co");
+  it('quotes and activates the monthly plan with a discount and a one month period', async () => {
+    const session = await signup('monthly-co', 'Monthly Co');
     const quote = await request(app)
-      .post("/api/v1/billing/quote")
+      .post('/api/v1/billing/quote')
       .set(auth(session))
-      .send({ planKey: "monthly", discountCode: "TEACHER40" })
+      .send({ planKey: 'monthly', discountCode: 'TEACHER40' })
       .expect(200);
-    expect(quote.body).toMatchObject({
-      planKey: "monthly",
-      listPriceCents: 1200,
-      totalCents: 720,
-    });
+    expect(quote.body).toMatchObject({ planKey: 'monthly', listPriceCents: 1200, totalCents: 720 });
 
     const checkout = await request(app)
-      .post("/api/v1/billing/checkout")
+      .post('/api/v1/billing/checkout')
       .set(auth(session))
-      .send({ planKey: "monthly" })
+      .send({ planKey: 'monthly' })
       .expect(201);
     expect(checkout.body.quote.totalCents).toBe(1200);
 
-    const plans = await request(app)
-      .get("/api/v1/billing/plans")
-      .set(auth(session))
-      .expect(200);
-    expect(plans.body.current).toMatchObject({
-      plan: "monthly",
-      status: "active",
-    });
-    const days =
-      (new Date(plans.body.current.currentPeriodEnd).getTime() - Date.now()) /
-      86_400_000;
+    const plans = await request(app).get('/api/v1/billing/plans').set(auth(session)).expect(200);
+    expect(plans.body.current).toMatchObject({ plan: 'monthly', status: 'active' });
+    const days = (new Date(plans.body.current.currentPeriodEnd).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(27);
     expect(days).toBeLessThan(32);
     expect(plans.body.current.limits.maxParts).toBeGreaterThan(3);
   });
 
-  it("refuses a second redemption of a one-per-tenant code", async () => {
-    const session = await signup("once-co", "Once Co");
+  it('refuses a second redemption of a one-per-tenant code', async () => {
+    const session = await signup('once-co', 'Once Co');
     await request(app)
-      .post("/api/v1/billing/checkout")
+      .post('/api/v1/billing/checkout')
       .set(auth(session))
-      .send({ planKey: "annual", discountCode: "STUDENT30" })
+      .send({ planKey: 'annual', discountCode: 'STUDENT30' })
       .expect(201);
     await request(app)
-      .post("/api/v1/billing/checkout")
+      .post('/api/v1/billing/checkout')
       .set(auth(session))
-      .send({ planKey: "annual", discountCode: "STUDENT30" })
+      .send({ planKey: 'annual', discountCode: 'STUDENT30' })
       .expect(400);
   });
 });
 
-describe("musician portal", () => {
-  it("signs a musician in by emailed link and records a confirmation", async () => {
-    const session = await signup("portal-co", "Portal Co");
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
-    const flute = instruments.body.find(
-      (i: { name: string }) => i.name === "C Flute",
-    ).id;
-    const seasons = await request(app)
-      .get("/api/v1/seasons")
-      .set(auth(session))
-      .expect(200);
+describe('musician portal', () => {
+  it('signs a musician in by emailed link and records a confirmation', async () => {
+    const session = await signup('portal-co', 'Portal Co');
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
     const seasonId = seasons.body[0].id;
     const song = await request(app)
       .post(`/api/v1/seasons/${seasonId}/songs`)
       .set(auth(session))
-      .send({ title: "Portal Piece" })
+      .send({ title: 'Portal Piece' })
       .expect(201);
     await request(app)
       .post(`/api/v1/seasons/${seasonId}/parts/bulk`)
@@ -1131,11 +862,11 @@ describe("musician portal", () => {
       .send({ songId: song.body.id, instrumentId: flute, count: 1 })
       .expect(201);
     await request(app)
-      .post("/api/v1/musicians")
+      .post('/api/v1/musicians')
       .set(auth(session))
       .send({
-        name: "Portal Player",
-        email: "portal.player@example.org",
+        name: 'Portal Player',
+        email: 'portal.player@example.org',
         instruments: [{ instrumentId: flute, rank: 1 }],
       })
       .expect(201);
@@ -1146,17 +877,13 @@ describe("musician portal", () => {
       .expect(201);
 
     // The link is emailed, so read the issued token straight from the tenant db.
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
-    const { getTenantModels } = await import("../src/db/tenantRegistry.js");
-    const { createOpaqueToken } = await import("../src/services/tokens.js");
-    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({
-      slug: "portal-co",
-    });
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'portal-co' });
     const db = getTenantModels(tenant!.dbName);
-    const musician = await db.Musician.findOne({
-      email: "portal.player@example.org",
-    });
+    const musician = await db.Musician.findOne({ email: 'portal.player@example.org' });
     const { token, hash } = createOpaqueToken();
     await db.MusicianLoginToken.create({
       musicianId: musician!._id,
@@ -1165,107 +892,93 @@ describe("musician portal", () => {
     });
 
     const verified = await request(app)
-      .post("/api/v1/musician-auth/verify")
-      .set("x-tenant-slug", "portal-co")
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'portal-co')
       .send({ token })
       .expect(200);
 
     const myParts = await request(app)
-      .get("/api/v1/musician/my-parts")
-      .set("Authorization", `Bearer ${verified.body.accessToken}`)
+      .get('/api/v1/musician/my-parts')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
       .expect(200);
     expect(myParts.body.assignments).toHaveLength(1);
-    expect(myParts.body.assignments[0].confirmation).toBe("pending");
+    expect(myParts.body.assignments[0].confirmation).toBe('pending');
 
     const confirmed = await request(app)
-      .post("/api/v1/musician/confirm")
-      .set("Authorization", `Bearer ${verified.body.accessToken}`)
+      .post('/api/v1/musician/confirm')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
       .send({ assignmentId: myParts.body.assignments[0].id, accepted: true })
       .expect(200);
-    expect(confirmed.body.confirmation).toBe("accepted");
+    expect(confirmed.body.confirmation).toBe('accepted');
   });
 
-  it("reports success for an unknown email so addresses cannot be probed", async () => {
+  it('reports success for an unknown email so addresses cannot be probed', async () => {
     await request(app)
-      .post("/api/v1/musician-auth/request-link")
-      .set("x-tenant-slug", "portal-co")
-      .send({ email: "nobody@example.org" })
+      .post('/api/v1/musician-auth/request-link')
+      .set('x-tenant-slug', 'portal-co')
+      .send({ email: 'nobody@example.org' })
       .expect(202);
   });
 });
 
-describe("idle sessions", () => {
-  it("issues tokens that last one idle window and renews them on activity", async () => {
-    const jwt = (await import("jsonwebtoken")).default;
+describe('idle sessions', () => {
+  it('issues tokens that last one idle window and renews them on activity', async () => {
+    const jwt = (await import('jsonwebtoken')).default;
     const lifetime = (token: string) => {
       const claims = jwt.decode(token) as { iat: number; exp: number };
       return claims.exp - claims.iat;
     };
     const response = await request(app)
-      .post("/api/v1/auth/signup")
+      .post('/api/v1/auth/signup')
       .send({
-        organizationName: "Idle Co",
-        slug: "idle-co",
-        name: "Idle Director",
-        email: "owner@idle-co.example.org",
-        password: "SuperSecret123",
+        organizationName: 'Idle Co',
+        slug: 'idle-co',
+        name: 'Idle Director',
+        email: 'owner@idle-co.example.org',
+        password: 'SuperSecret123',
       })
       .expect(201);
     expect(lifetime(response.body.accessToken)).toBe(21 * 60);
-    const cookie = response
-      .get("Set-Cookie")!
-      .find((c) => c.startsWith("sa_refresh="))!;
-    expect(cookie).toContain("Max-Age=1260");
+    const cookie = response.get('Set-Cookie')!.find((c) => c.startsWith('sa_refresh='))!;
+    expect(cookie).toContain('Max-Age=1260');
 
     const refreshed = await request(app)
-      .post("/api/v1/auth/refresh")
-      .set("Cookie", cookie.split(";")[0]!)
-      .set("x-tenant-slug", "idle-co")
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookie.split(';')[0]!)
+      .set('x-tenant-slug', 'idle-co')
       .expect(200);
     expect(lifetime(refreshed.body.accessToken)).toBe(21 * 60);
-    const current = refreshed
-      .get("Set-Cookie")!
-      .find((c) => c.startsWith("sa_refresh="))!
-      .split(";")[0]!;
-    const refresh = (body?: object, slug = "idle-co") => {
-      const req = request(app)
-        .post("/api/v1/auth/refresh")
-        .set("Cookie", current)
-        .set("x-tenant-slug", slug);
+    const current = refreshed.get('Set-Cookie')!.find((c) => c.startsWith('sa_refresh='))!.split(';')[0]!;
+    const refresh = (body?: object, slug = 'idle-co') => {
+      const req = request(app).post('/api/v1/auth/refresh').set('Cookie', current).set('x-tenant-slug', slug);
       return body ? req.send(body) : req;
     };
-    // A tab that timed out after this sign-in is refused, and nothing is rotated.
+    // A tab whose last activity came after the latest renewal timed out with
+    // this session; it is refused, and the cookie is not rotated.
     await refresh({ idleForMs: 0 }).expect(401);
     // Neither is a workspace the account does not belong to.
-    await refresh(undefined, "not-a-member").expect(401);
-    // A sign-in newer than the tab's timeout is a fresh session.
-    await refresh({ idleForMs: 25 * 60 * 1000 }).expect(200);
+    await refresh(undefined, 'not-a-member').expect(401);
+    // A renewal after the tab's last activity (another workspace, or a fresh
+    // sign-in) keeps the session.
+    await refresh({ idleForMs: 20 * 60 * 1000 }).expect(200);
 
-    const session = {
-      accessToken: refreshed.body.accessToken,
-      slug: "idle-co",
-    };
-    const instruments = await request(app)
-      .get("/api/v1/instruments")
-      .set(auth(session))
-      .expect(200);
+    const session = { accessToken: refreshed.body.accessToken, slug: 'idle-co' };
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
     const musician = await request(app)
-      .post("/api/v1/musicians")
+      .post('/api/v1/musicians')
       .set(auth(session))
       .send({
-        name: "Idle Player",
-        email: "idle@example.org",
+        name: 'Idle Player',
+        email: 'idle@example.org',
         instruments: [{ instrumentId: instruments.body[0].id, rank: 1 }],
       })
       .expect(201);
 
-    const { getBaseConnection } = await import("../src/db/connection.js");
-    const { platformModels } = await import("../src/models/platform.js");
-    const { getTenantModels } = await import("../src/db/tenantRegistry.js");
-    const { createOpaqueToken } = await import("../src/services/tokens.js");
-    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({
-      slug: "idle-co",
-    });
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'idle-co' });
     const db = getTenantModels(tenant!.dbName);
     const { token, hash } = createOpaqueToken();
     await db.MusicianLoginToken.create({
@@ -1274,33 +987,34 @@ describe("idle sessions", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     const verified = await request(app)
-      .post("/api/v1/musician-auth/verify")
-      .set("x-tenant-slug", "idle-co")
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'idle-co')
       .send({ token })
       .expect(200);
     expect(lifetime(verified.body.accessToken)).toBe(21 * 60);
 
     const renewed = await request(app)
-      .post("/api/v1/musician/renew")
-      .set("Authorization", `Bearer ${verified.body.accessToken}`)
+      .post('/api/v1/musician/renew')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
       .expect(200);
     expect(lifetime(renewed.body.accessToken)).toBe(21 * 60);
-    await request(app).post("/api/v1/musician/renew").expect(401);
+    await request(app).post('/api/v1/musician/renew').expect(401);
 
     // A long-lived token from before the idle limit is refused once it is idle.
     const legacy = jwt.sign(
       {
         sub: musician.body.id,
         tenantId: String(tenant!._id),
-        scope: "musician",
+        scope: 'musician',
         iat: Math.floor(Date.now() / 1000) - 30 * 60,
       },
       process.env.JWT_ACCESS_SECRET!,
-      { issuer: "score-assign", expiresIn: "7d" },
+      { issuer: 'score-assign', expiresIn: '7d' },
     );
     await request(app)
-      .post("/api/v1/musician/renew")
-      .set("Authorization", `Bearer ${legacy}`)
+      .post('/api/v1/musician/renew')
+      .set('Authorization', `Bearer ${legacy}`)
       .expect(401);
   });
 });
+

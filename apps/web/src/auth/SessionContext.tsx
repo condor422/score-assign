@@ -7,16 +7,16 @@ import {
   useRef,
   useState,
   type ReactNode,
-} from "react";
+} from 'react';
 import {
   api,
   setAccessToken,
   setUnauthorizedHandler,
   tenantSlugFromHost,
   workspaceUrl,
-} from "../lib/api";
-import { recentTimeout, useIdleTimeout } from "../lib/useIdleTimeout";
-import type { SessionResponse } from "../lib/types";
+} from '../lib/api';
+import { recentTimeout, useIdleTimeout } from '../lib/useIdleTimeout';
+import type { SessionResponse } from '../lib/types';
 
 interface SessionState {
   session: SessionResponse | null;
@@ -37,13 +37,9 @@ interface SessionState {
 
 const SessionContext = createContext<SessionState | null>(null);
 
-const ACTIVITY_KEY = "sa_last_activity";
+const ACTIVITY_KEY = 'sa_last_activity';
 
-export function SessionProvider({
-  children,
-}: {
-  children: ReactNode;
-}): JSX.Element {
+export function SessionProvider({ children }: { children: ReactNode }): JSX.Element {
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
@@ -75,17 +71,11 @@ export function SessionProvider({
   // kept alive by activity in another tab may hold an expired access token,
   // but the refresh cookie is shared, so renewing still works there.
   const renew = useCallback((): Promise<boolean> => {
-    renewing.current ??= api<SessionResponse>("/auth/refresh", {
-      method: "POST",
-    })
+    renewing.current ??= api<SessionResponse>('/auth/refresh', { method: 'POST' })
       .then((next) => {
         // The shared cookie may now belong to someone who signed in elsewhere.
         const mine = current.current;
-        if (
-          !mine ||
-          next.user.id !== mine.user.id ||
-          next.tenant.id !== mine.tenant.id
-        ) {
+        if (!mine || next.user.id !== mine.user.id || next.tenant.id !== mine.tenant.id) {
           expire();
           return false;
         }
@@ -119,11 +109,11 @@ export function SessionProvider({
   useEffect(() => {
     let cancelled = false;
     // The refresh cookie can outlive the idle limit by up to a minute, so a
-    // reload right after a timeout tells the server, which only restores a
-    // session signed in after that timeout (e.g. a redirect from another host).
+    // reload right after a timeout tells the server, which only restores the
+    // session if it was renewed since (e.g. a sign-in on another host).
     const idleForMs = recentTimeout(ACTIVITY_KEY);
-    api<SessionResponse>("/auth/refresh", {
-      method: "POST",
+    api<SessionResponse>('/auth/refresh', {
+      method: 'POST',
       ...(idleForMs === null ? {} : { body: { idleForMs } }),
     })
       .then((next) => {
@@ -146,44 +136,31 @@ export function SessionProvider({
       loading,
       timedOut,
       async signIn(email, password) {
-        adopt(
-          await api<SessionResponse>("/auth/login", {
-            method: "POST",
-            body: { email, password },
-          }),
-        );
+        adopt(await api<SessionResponse>('/auth/login', { method: 'POST', body: { email, password } }));
       },
       async signUp(input) {
-        adopt(
-          await api<SessionResponse>("/auth/signup", {
-            method: "POST",
-            body: input,
-          }),
-        );
+        adopt(await api<SessionResponse>('/auth/signup', { method: 'POST', body: input }));
       },
       async signOut() {
         // A renewal in flight would otherwise set a fresh cookie after logout.
         await renewing.current;
-        await api("/auth/logout", { method: "POST" }).catch(() => undefined);
+        await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
         setAccessToken(null);
         setTimedOut(false);
         setSession(null);
       },
       async refresh() {
-        adopt(await api<SessionResponse>("/auth/me"));
+        adopt(await api<SessionResponse>('/auth/me'));
       },
     }),
     [session, loading, timedOut, adopt],
   );
 
-  return (
-    <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
-  );
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
 export function useSession(): SessionState {
   const context = useContext(SessionContext);
-  if (!context)
-    throw new Error("useSession must be used inside SessionProvider");
+  if (!context) throw new Error('useSession must be used inside SessionProvider');
   return context;
 }
