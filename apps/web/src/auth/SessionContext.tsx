@@ -59,7 +59,8 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
     setAccessToken(null);
     setSession(null);
     setTimedOut(true);
-    void api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    // No server logout: the refresh cookie is shared by every workspace tab,
+    // and the server lets it lapse on its own once all of them are idle.
   }, []);
 
   // Renews quietly: only the token changes, so pages do not re-render.
