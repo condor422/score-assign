@@ -62,6 +62,7 @@ describe('signup and provisioning', () => {
       .expect(200);
     expect(instruments.body.map((i: { name: string }) => i.name)).toEqual([
       'Piccolo',
+      'E-flat Flute',
       'C Flute',
       'Alto Flute',
       'Bass Flute',
@@ -111,6 +112,34 @@ describe('signup and provisioning', () => {
         password: 'SuperSecret123',
       })
       .expect(409);
+  });
+  it('adds new default instruments to existing workspaces in catalog order', async () => {
+    const session = await signup('choir-legacy', 'Choir Legacy');
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { upgradeExistingTenants } = await import('../src/services/provisioning.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'choir-legacy' }).lean();
+    const db = getTenantModels(tenant!.dbName);
+
+    // Recreate a workspace provisioned before E-flat Flute existed, with a custom instrument.
+    await db.Instrument.deleteOne({ key: 'e_flat_flute' });
+    await db.Instrument.updateMany({ order: { $gt: 2 } }, { $inc: { order: -1 } });
+    await db.Instrument.create({ key: 'harp', name: 'Harp', order: 6, active: true });
+
+    await upgradeExistingTenants();
+    await upgradeExistingTenants();
+
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    expect(instruments.body.map((i: { name: string }) => i.name)).toEqual([
+      'Piccolo',
+      'E-flat Flute',
+      'C Flute',
+      'Alto Flute',
+      'Bass Flute',
+      'Contrabass Flute',
+      'Harp',
+    ]);
   });
 });
 

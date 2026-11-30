@@ -57,10 +57,11 @@ export const difficultyRank: Record<Difficulty, number> = {
 /** Flute-choir instrumentation seeded into every new tenant. */
 export const defaultInstruments = [
   { key: 'piccolo', name: 'Piccolo', order: 1 },
-  { key: 'c_flute', name: 'C Flute', order: 2 },
-  { key: 'alto_flute', name: 'Alto Flute', order: 3 },
-  { key: 'bass_flute', name: 'Bass Flute', order: 4 },
-  { key: 'contrabass_flute', name: 'Contrabass Flute', order: 5 },
+  { key: 'e_flat_flute', name: 'E-flat Flute', order: 2 },
+  { key: 'c_flute', name: 'C Flute', order: 3 },
+  { key: 'alto_flute', name: 'Alto Flute', order: 4 },
+  { key: 'bass_flute', name: 'Bass Flute', order: 5 },
+  { key: 'contrabass_flute', name: 'Contrabass Flute', order: 6 },
 ] as const;
 
 /** 1 -> "1st", 2 -> "2nd", 11 -> "11th". */
