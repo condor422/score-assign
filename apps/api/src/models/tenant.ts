@@ -149,7 +149,10 @@ export interface IntakeResponseDoc {
     groupIds?: Types.ObjectId[];
   };
   musicianId: Types.ObjectId | null;
-  status: 'new' | 'linked' | 'rejected' | 'withdrawn';
+  status: 'new' | 'pending' | 'linked' | 'rejected' | 'withdrawn';
+  /** Digest of the emailed link that confirms a `pending` update. */
+  confirmTokenHash: string | null;
+  confirmExpiresAt: Date | null;
 }
 
 const instrumentPreferenceSubSchema = new Schema<InstrumentPreference>(
@@ -179,7 +182,10 @@ const intakeResponseSchema = new Schema<IntakeResponseDoc>({
   },
   musicianId: { type: Schema.Types.ObjectId, default: null },
   status: { type: String, enum: responseStatuses, default: 'new' },
+  confirmTokenHash: { type: String, default: null },
+  confirmExpiresAt: { type: Date, default: null },
 });
+intakeResponseSchema.index({ confirmTokenHash: 1 }, { sparse: true });
 intakeResponseSchema.index({ formId: 1, submittedAt: -1 });
 intakeResponseSchema.index({ 'normalized.email': 1 });
 

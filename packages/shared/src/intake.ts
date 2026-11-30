@@ -113,5 +113,6 @@ export const normalizedResponseSchema = z.object({
 });
 export type NormalizedResponse = z.infer<typeof normalizedResponseSchema>;
 
-export const responseStatuses = ['new', 'linked', 'rejected', 'withdrawn'] as const;
+/** `pending`: changes to an existing musician, waiting for them to confirm by email. */
+export const responseStatuses = ['new', 'pending', 'linked', 'rejected', 'withdrawn'] as const;
 export const responseStatusSchema = z.enum(responseStatuses);
