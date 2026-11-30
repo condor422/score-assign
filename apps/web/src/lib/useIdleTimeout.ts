@@ -6,11 +6,15 @@ const IDLE_MS = SESSION_IDLE_MINUTES * 60 * 1000;
 const RENEW_EVERY_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
-/** Whether the activity recorded under `storageKey` is older than the idle limit. */
+/**
+ * Whether this origin timed out recently enough that the server may still
+ * accept its refresh cookie. Older records are ignored: that cookie has lapsed,
+ * so a valid one comes from a newer sign-in (e.g. redirected from another host).
+ */
 export function idleExpired(storageKey: string): boolean {
   try {
-    const last = Number(localStorage.getItem(storageKey));
-    return last > 0 && Date.now() - last >= IDLE_MS;
+    const age = Date.now() - Number(localStorage.getItem(storageKey));
+    return age >= IDLE_MS && age < IDLE_MS + 2 * 60 * 1000;
   } catch {
     return false;
   }
