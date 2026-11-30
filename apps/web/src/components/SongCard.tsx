@@ -105,7 +105,11 @@ function PartRow({
     <tr
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={clsx('border-t border-slate-100 bg-white', isDragging && 'relative z-10 shadow-md')}
+      className={clsx(
+        // Shadows go on the cells: a filter on a table row renders a seam between cells.
+        'bg-white [&>td]:border-b-2 [&>td]:border-gold [&>td]:shadow-[0_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td:first-child]:rounded-l [&>td:first-child]:border-l-4 [&>td:first-child]:shadow-[-3px_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td:last-child]:pr-2',
+        isDragging && 'relative z-10 [&>td]:bg-champagne/30',
+      )}
     >
       <td className="w-8 py-2 pl-1">
         <button
@@ -371,7 +375,7 @@ export function SongCard({ song, parts, instruments, groups, expanded, onToggle,
             <div className="overflow-x-auto">
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                 <SortableContext items={order} strategy={verticalListSortingStrategy}>
-                  <table className="w-full text-sm">
+                  <table className="w-full border-separate border-spacing-y-2 text-sm">
                     <thead className="text-left text-xs uppercase text-slate-500">
                       <tr>
                         <th className="py-2">
