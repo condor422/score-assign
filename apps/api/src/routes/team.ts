@@ -63,7 +63,7 @@ teamRouter.post(
       expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
     });
 
-    const url = `https://${tenant.slug}.${config.APP_ROOT_DOMAIN}/accept-invite?token=${token}`;
+    const url = `https://${tenant.slug}.${config.APP_ROOT_DOMAIN}/accept-invite#token=${token}`;
     await emailProvider().send({
       to: input.email,
       subject: `You have been invited to ${tenant.name} on ScoreAssign`,

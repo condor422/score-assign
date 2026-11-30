@@ -13,6 +13,7 @@ import { BillingPage } from './pages/BillingPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
 import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
+import { AcceptInvitePage } from './pages/AcceptInvitePage';
 
 export function App(): JSX.Element {
   const { session, loading } = useSession();
@@ -30,6 +31,7 @@ export function App(): JSX.Element {
             <HelpButton topic="intake" />
           </>
         } />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
       <Route path="/confirm-registration" element={
           <>
             <ConfirmRegistrationPage />

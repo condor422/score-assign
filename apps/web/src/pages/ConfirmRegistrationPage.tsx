@@ -1,12 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
+import { clearLinkToken, readLinkToken } from '../lib/linkToken';
 
 /** Landing page for the emailed link that applies a re-registration. */
 export function ConfirmRegistrationPage(): JSX.Element {
-  const [params] = useSearchParams();
-  const token = params.get('token');
+  const [token] = useState(readLinkToken);
+  useEffect(clearLinkToken, []);
   const started = useRef(false);
 
   const confirm = useMutation({

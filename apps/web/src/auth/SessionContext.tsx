@@ -21,6 +21,7 @@ interface SessionState {
     email: string;
     password: string;
   }): Promise<void>;
+  acceptInvite(input: { token: string; name: string; password: string }): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -68,6 +69,9 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
       },
       async signUp(input) {
         adopt(await api<SessionResponse>('/auth/signup', { method: 'POST', body: input }));
+      },
+      async acceptInvite(input) {
+        adopt(await api<SessionResponse>('/auth/accept-invite', { method: 'POST', body: input }));
       },
       async signOut() {
         await api('/auth/logout', { method: 'POST' }).catch(() => undefined);

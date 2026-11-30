@@ -46,6 +46,34 @@ for s in mongodb-uri jwt-access-secret jwt-refresh-secret; do
 done
 ```
 
+### Email (SendGrid)
+
+The API sends sign-in links, invitations, part notices and registration
+confirmations through SendGrid. Production refuses to start with
+`EMAIL_PROVIDER=log`, which only writes links to the logs.
+
+1. In SendGrid, go to **Settings → Sender Authentication → Authenticate Your
+   Domain** for `scoreassign.com` and add the CNAME records it lists at your
+   registrar. This lets SendGrid send from any `@scoreassign.com` address.
+   The sender defaults to `no-reply@scoreassign.com` (`_EMAIL_FROM` in
+   `cloudbuild.yaml`).
+2. Create an API key under **Settings → API Keys** with **Restricted Access**
+   and only **Mail Send** enabled.
+3. Store it in Secret Manager **before** the next deploy. The deploy fails if
+   the secret is missing. `read -s` keeps the key out of your shell history:
+
+```bash
+read -rsp 'SendGrid API key: ' SG_KEY && echo
+printf '%s' "$SG_KEY" | gcloud secrets create sendgrid-api-key --data-file=-
+unset SG_KEY
+gcloud secrets add-iam-policy-binding sendgrid-api-key \
+  --member="serviceAccount:score-assign-run@$PROJECT_ID.iam.gserviceaccount.com" \
+  --role=roles/secretmanager.secretAccessor
+```
+
+To replace the key later, use `gcloud secrets versions add sendgrid-api-key
+--data-file=-` the same way, then redeploy.
+
 ### MongoDB
 
 Cloud Run has no managed MongoDB, so use MongoDB Atlas (or a self-managed
