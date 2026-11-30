@@ -7,7 +7,7 @@ export function TrialBanner(): JSX.Element | null {
   if (!session) return null;
 
   const { tenant } = session;
-  if (tenant.plan === 'annual' && tenant.status === 'active') return null;
+  if (tenant.plan !== 'free' && tenant.status === 'active') return null;
 
   if (tenant.trialExpired) {
     return (
@@ -15,7 +15,7 @@ export function TrialBanner(): JSX.Element | null {
         Your trial has ended. The free plan allows {tenant.limits.maxParts} parts and{' '}
         {tenant.limits.maxMusicians} musicians — your existing data is safe.{' '}
         <Link className="font-semibold underline" to="/billing">
-          Upgrade for $96/year
+          Upgrade from $12/month
         </Link>
       </div>
     );

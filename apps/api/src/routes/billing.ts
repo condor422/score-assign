@@ -1,13 +1,18 @@
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
-import { checkoutSchema, planCatalog, quotePrice } from '@score-assign/shared';
-import { config } from '../config.js';
+import {
+  checkoutSchema,
+  paidPlanKeySchema,
+  planCatalog,
+  quotePrice,
+  type PaidPlanKey,
+} from '@score-assign/shared';
 import { getBaseConnection } from '../db/connection.js';
 import { platformModels, type DiscountCodeDoc, type TenantDoc } from '../models/platform.js';
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
 import { effectiveLimits, isTrialExpired } from '../middleware/entitlements.js';
-import { billingProvider } from '../services/billing.js';
+import { billingProvider, listPriceCents } from '../services/billing.js';
 import { recordAudit } from '../services/audit.js';
 
 export const billingRouter = Router();
@@ -21,7 +26,7 @@ billingRouter.use(requireAuth);
 async function resolveDiscount(
   code: string,
   tenant: TenantDoc,
-  planKey: 'annual',
+  planKey: PaidPlanKey,
 ): Promise<DiscountCodeDoc> {
   const { DiscountCode, Redemption } = platformModels(getBaseConnection());
   const discount = await DiscountCode.findOne({ code: code.toUpperCase() });
@@ -46,6 +51,17 @@ async function resolveDiscount(
   return discount;
 }
 
+/** One billing period later, clamped to month end (Jan 31 -> Feb 28, Feb 29 -> Feb 28). */
+export function addBillingPeriod(from: Date, interval: 'month' | 'year'): Date {
+  const months = interval === 'month' ? 1 : 12;
+  const target = new Date(from);
+  target.setDate(1);
+  target.setMonth(target.getMonth() + months);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(from.getDate(), lastDay));
+  return target;
+}
+
 billingRouter.get(
   '/plans',
   asyncRoute(async (req: Request, res) => {
@@ -56,8 +72,8 @@ billingRouter.get(
       plans: (plans.length > 0 ? plans : planCatalog).map((p) => ({
         key: p.key,
         name: p.name,
-        priceCents: p.key === 'annual' ? config.ANNUAL_PRICE_CENTS : p.priceCents,
-        interval: 'year',
+        priceCents: p.key === 'free' ? p.priceCents : listPriceCents(p.key),
+        interval: planCatalog.find((c) => c.key === p.key)?.interval ?? p.interval,
         limits: p.limits,
       })),
       current: {
@@ -77,19 +93,24 @@ billingRouter.post(
   '/quote',
   asyncRoute(async (req: Request, res) => {
     const { tenant } = tenantContext(req);
+    const planKey = paidPlanKeySchema.default('annual').parse(req.body?.planKey);
     const code = String(req.body?.discountCode ?? '').trim();
     if (!code) {
-      res.json(quotePrice(config.ANNUAL_PRICE_CENTS, null));
+      res.json(quotePrice(listPriceCents(planKey), null, planKey));
       return;
     }
-    const discount = await resolveDiscount(code, tenant, 'annual');
+    const discount = await resolveDiscount(code, tenant, planKey);
     res.json({
-      ...quotePrice(config.ANNUAL_PRICE_CENTS, {
-        code: discount.code,
-        label: discount.label,
-        type: discount.type,
-        value: discount.value,
-      }),
+      ...quotePrice(
+        listPriceCents(planKey),
+        {
+          code: discount.code,
+          label: discount.label,
+          type: discount.type,
+          value: discount.value,
+        },
+        planKey,
+      ),
       requiresVerification: discount.requiresVerification,
     });
   }),
@@ -109,15 +130,15 @@ billingRouter.post(
     const { Tenant, Subscription, DiscountCode, Redemption } = platformModels(getBaseConnection());
 
     const discount = input.discountCode
-      ? await resolveDiscount(input.discountCode, tenant, 'annual')
+      ? await resolveDiscount(input.discountCode, tenant, input.planKey)
       : null;
 
     const session = await billingProvider().createCheckoutSession({
       tenantId: String(tenant._id),
       tenantSlug: tenant.slug,
       customerEmail: tenant.contactEmail,
-      planKey: 'annual',
-      listPriceCents: config.ANNUAL_PRICE_CENTS,
+      planKey: input.planKey,
+      listPriceCents: listPriceCents(input.planKey),
       discount: discount
         ? {
             code: discount.code,
@@ -128,13 +149,12 @@ billingRouter.post(
         : null,
     });
 
-    const annual = planCatalog.find((p) => p.key === 'annual')!;
-    const periodEnd = new Date();
-    periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+    const plan = planCatalog.find((p) => p.key === input.planKey)!;
+    const periodEnd = addBillingPeriod(new Date(), plan.interval);
 
     await Subscription.create({
       tenantId: tenant._id,
-      planKey: 'annual',
+      planKey: input.planKey,
       provider: session.provider,
       providerSubscriptionId: session.sessionId,
       status: session.simulated ? 'active' : 'pending',
@@ -157,8 +177,8 @@ billingRouter.post(
         {
           $set: {
             status: 'active',
-            plan: 'annual',
-            limits: annual.limits,
+            plan: input.planKey,
+            limits: plan.limits,
             currentPeriodEnd: periodEnd,
             discountCodeId: discount?._id ?? null,
             // Verification-gated codes still owe proof of eligibility.
@@ -174,7 +194,7 @@ billingRouter.post(
       action: 'billing.checkout_started',
       targetType: 'subscription',
       targetId: session.sessionId,
-      meta: { totalCents: session.quote.totalCents, code: discount?.code ?? null },
+      meta: { planKey: input.planKey, totalCents: session.quote.totalCents, code: discount?.code ?? null },
       ip: req.ip ?? null,
     });
 

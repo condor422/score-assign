@@ -9,6 +9,7 @@ import {
 } from '@score-assign/shared';
 import { config } from '../config.js';
 import { getBaseConnection } from '../db/connection.js';
+import { listPriceCents } from './billing.js';
 import { getTenantModels, tenantDbName } from '../db/tenantRegistry.js';
 import { platformModels, type TenantDoc } from '../models/platform.js';
 import type { TenantModels } from '../models/tenant.js';
@@ -25,9 +26,9 @@ export async function ensurePlatformCatalog(): Promise<void> {
         $setOnInsert: {
           key: plan.key,
           name: plan.name,
-          priceCents: plan.key === 'annual' ? config.ANNUAL_PRICE_CENTS : plan.priceCents,
+          priceCents: plan.key === 'free' ? plan.priceCents : listPriceCents(plan.key),
           currency: 'usd',
-          interval: 'year',
+          interval: plan.interval,
           limits: plan.limits,
           active: true,
         },
@@ -40,6 +41,21 @@ export async function ensurePlatformCatalog(): Promise<void> {
       { code: code.code },
       { $setOnInsert: { ...code, redemptionCount: 0 } },
       { upsert: true },
+    );
+  }
+  // Launch codes created before the monthly plan existed applied to annual
+  // only. Widen them once; later admin edits must survive restarts.
+  const marker = await getBaseConnection()
+    .collection<{ _id: string; appliedAt: Date }>('migrations')
+    .updateOne(
+      { _id: 'launch-codes-monthly' },
+      { $setOnInsert: { appliedAt: new Date() } },
+      { upsert: true },
+    );
+  if (marker.upsertedCount === 1) {
+    await DiscountCode.updateMany(
+      { code: { $in: seedDiscountCodes.map((c) => c.code) }, appliesToPlanKeys: ['annual'] },
+      { $set: { appliesToPlanKeys: ['monthly', 'annual'] } },
     );
   }
 }

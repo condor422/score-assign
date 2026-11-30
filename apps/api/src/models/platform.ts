@@ -126,7 +126,7 @@ export interface PlanDoc {
   name: string;
   priceCents: number;
   currency: string;
-  interval: 'year';
+  interval: 'month' | 'year';
   limits: PlanLimits;
   active: boolean;
 }

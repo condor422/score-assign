@@ -13,9 +13,17 @@ export const roleRank: Record<TenantRole, number> = {
   owner: 3,
 };
 
-export const planKeys = ['free', 'annual'] as const;
+export const planKeys = ['free', 'monthly', 'annual'] as const;
 export const planKeySchema = z.enum(planKeys);
 export type PlanKey = z.infer<typeof planKeySchema>;
+
+export const paidPlanKeys = ['monthly', 'annual'] as const;
+export const paidPlanKeySchema = z.enum(paidPlanKeys);
+export type PaidPlanKey = z.infer<typeof paidPlanKeySchema>;
+
+export function isPaidPlan(key: PlanKey): key is PaidPlanKey {
+  return (paidPlanKeys as readonly string[]).includes(key);
+}
 
 export const tenantStatuses = [
   'trialing',

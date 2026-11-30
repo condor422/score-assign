@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { quotePrice, type PriceQuote } from '@score-assign/shared';
+import { quotePrice, type PaidPlanKey, type PriceQuote } from '@score-assign/shared';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 
@@ -7,7 +7,7 @@ export interface CheckoutRequest {
   tenantId: string;
   tenantSlug: string;
   customerEmail: string;
-  planKey: 'annual';
+  planKey: PaidPlanKey;
   listPriceCents: number;
   discount?: {
     code: string;
@@ -48,7 +48,7 @@ class StubBillingProvider implements BillingProvider {
   readonly name = 'stub';
 
   async createCheckoutSession(request: CheckoutRequest): Promise<CheckoutSession> {
-    const quote = quotePrice(request.listPriceCents, request.discount ?? null);
+    const quote = quotePrice(request.listPriceCents, request.discount ?? null, request.planKey);
     const sessionId = `stub_${randomUUID()}`;
     logger.info(
       { tenantId: request.tenantId, sessionId, totalCents: quote.totalCents },
@@ -66,6 +66,11 @@ class StubBillingProvider implements BillingProvider {
   async cancelSubscription(subscriptionId: string): Promise<void> {
     logger.info({ subscriptionId }, 'stub subscription canceled');
   }
+}
+
+/** List price for a paid plan; overridable per environment. */
+export function listPriceCents(planKey: PaidPlanKey): number {
+  return planKey === 'monthly' ? config.MONTHLY_PRICE_CENTS : config.ANNUAL_PRICE_CENTS;
 }
 
 export function billingProvider(): BillingProvider {
