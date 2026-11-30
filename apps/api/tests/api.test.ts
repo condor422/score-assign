@@ -986,6 +986,22 @@ describe('idle sessions', () => {
       .expect(200);
     expect(lifetime(renewed.body.accessToken)).toBe(21 * 60);
     await request(app).post('/api/v1/musician/renew').expect(401);
+
+    // A long-lived token from before the idle limit is refused once it is idle.
+    const legacy = jwt.sign(
+      {
+        sub: musician.body.id,
+        tenantId: String(tenant!._id),
+        scope: 'musician',
+        iat: Math.floor(Date.now() / 1000) - 30 * 60,
+      },
+      process.env.JWT_ACCESS_SECRET!,
+      { issuer: 'score-assign', expiresIn: '7d' },
+    );
+    await request(app)
+      .post('/api/v1/musician/renew')
+      .set('Authorization', `Bearer ${legacy}`)
+      .expect(401);
   });
 });
 
