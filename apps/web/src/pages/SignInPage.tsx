@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '../auth/SessionContext';
 import { ApiError } from '../lib/api';
+import { SESSION_IDLE_MINUTES } from '@score-assign/shared';
 import { Logo } from '../components/Logo';
 
 export function SignInPage(): JSX.Element {
-  const { signIn } = useSession();
+  const { signIn, timedOut } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +33,12 @@ export function SignInPage(): JSX.Element {
           <h1 className="text-lg font-semibold">Sign in to ScoreAssign</h1>
           <p className="hint">Part assignment for flute choirs and ensembles.</p>
         </div>
+        {timedOut ? (
+          <p className="rounded bg-amber-50 p-2 text-sm text-amber-900" role="status">
+            You were signed out after {SESSION_IDLE_MINUTES} minutes without activity. Sign in again
+            to continue.
+          </p>
+        ) : null}
         <div>
           <label className="label" htmlFor="email">
             Email

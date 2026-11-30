@@ -13,6 +13,7 @@ import { provisionTenant } from '../services/provisioning.js';
 import {
   createOpaqueToken,
   hashToken,
+  SESSION_TTL_MS,
   signAccessToken,
   type AccessTokenClaims,
 } from '../services/tokens.js';
@@ -37,7 +38,7 @@ function refreshCookieOptions() {
     // Shared by the root domain and every workspace subdomain, so signing up on
     // scoreassign.com carries the session over to <slug>.scoreassign.com.
     ...(config.isProduction ? { domain: config.APP_ROOT_DOMAIN } : {}),
-    maxAge: config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_TTL_MS,
   };
 }
 
@@ -73,13 +74,16 @@ function sessionPayload(user: PlatformUserDoc, tenant: TenantDoc, claims: Access
   };
 }
 
+/** Allowance for a renewal that was sent at a tab's last activity to land. */
+const RENEWAL_LATENCY_MS = 30_000;
+
 async function issueRefreshToken(userId: Types.ObjectId): Promise<string> {
   const { RefreshToken } = platformModels(getBaseConnection());
   const { token, hash } = createOpaqueToken();
   await RefreshToken.create({
     userId,
     tokenHash: hash,
-    expiresAt: new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + SESSION_TTL_MS),
   });
   return token;
 }
@@ -178,12 +182,12 @@ authRouter.post(
 
     const { RefreshToken, PlatformUser, Tenant } = platformModels(getBaseConnection());
     const record = await RefreshToken.findOne({ tokenHash: hashToken(presented) });
-    if (!record || record.revokedAt || record.expiresAt <= new Date()) {
+    // Each renewal issues a new record, so its age is the time since the last
+    // activity. Checking it also ends 30-day tokens issued before this limit.
+    const idleSince = new Date(Date.now() - SESSION_TTL_MS);
+    if (!record || record.revokedAt || record.expiresAt <= new Date() || record.createdAt < idleSince) {
       throw unauthorized('Refresh token is no longer valid');
     }
-
-    record.revokedAt = new Date();
-    await record.save();
 
     const user = await PlatformUser.findById(record.userId);
     if (!user) throw unauthorized('Account no longer exists');
@@ -195,12 +199,29 @@ authRouter.post(
     const membership = tenant
       ? user.memberships.find((m) => String(m.tenantId) === String(tenant._id))
       : undefined;
+    // Checked before revoking so a workspace this account can't use leaves the
+    // shared cookie working for the workspaces it can.
     if (!tenant || !membership) throw unauthorized('No access to this workspace');
+
+    // A tab that timed out reports how long it has been idle. If nothing
+    // renewed this cookie since that tab's last activity (a sign-in elsewhere
+    // or activity in another workspace would have), it belongs to the session
+    // that timed out: refuse without rotating so it lapses on time.
+    const idleForMs = Number((req.body as { idleForMs?: unknown } | undefined)?.idleForMs);
+    if (Number.isFinite(idleForMs) && idleForMs >= 0) {
+      const lastActive = Date.now() - idleForMs;
+      if (record.createdAt.getTime() <= lastActive + RENEWAL_LATENCY_MS) {
+        throw unauthorized('Session timed out');
+      }
+    }
+
+    record.revokedAt = new Date();
+    await record.save();
 
     const refresh = await issueRefreshToken(user._id);
     setRefreshCookie(res, refresh);
-    res.json(
-      sessionPayload(user, tenant, {
+    res.json({
+      ...sessionPayload(user, tenant, {
         sub: String(user._id),
         email: user.email,
         tenantId: String(tenant._id),
@@ -208,7 +229,7 @@ authRouter.post(
         role: membership.role,
         isPlatformAdmin: user.isPlatformAdmin,
       }),
-    );
+    });
   }),
 );
 

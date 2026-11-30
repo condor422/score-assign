@@ -920,3 +920,101 @@ describe('musician portal', () => {
       .expect(202);
   });
 });
+
+describe('idle sessions', () => {
+  it('issues tokens that last one idle window and renews them on activity', async () => {
+    const jwt = (await import('jsonwebtoken')).default;
+    const lifetime = (token: string) => {
+      const claims = jwt.decode(token) as { iat: number; exp: number };
+      return claims.exp - claims.iat;
+    };
+    const response = await request(app)
+      .post('/api/v1/auth/signup')
+      .send({
+        organizationName: 'Idle Co',
+        slug: 'idle-co',
+        name: 'Idle Director',
+        email: 'owner@idle-co.example.org',
+        password: 'SuperSecret123',
+      })
+      .expect(201);
+    expect(lifetime(response.body.accessToken)).toBe(21 * 60);
+    const cookie = response.get('Set-Cookie')!.find((c) => c.startsWith('sa_refresh='))!;
+    expect(cookie).toContain('Max-Age=1260');
+
+    const refreshed = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookie.split(';')[0]!)
+      .set('x-tenant-slug', 'idle-co')
+      .expect(200);
+    expect(lifetime(refreshed.body.accessToken)).toBe(21 * 60);
+    const current = refreshed.get('Set-Cookie')!.find((c) => c.startsWith('sa_refresh='))!.split(';')[0]!;
+    const refresh = (body?: object, slug = 'idle-co') => {
+      const req = request(app).post('/api/v1/auth/refresh').set('Cookie', current).set('x-tenant-slug', slug);
+      return body ? req.send(body) : req;
+    };
+    // A tab whose last activity came after the latest renewal timed out with
+    // this session; it is refused, and the cookie is not rotated.
+    await refresh({ idleForMs: 0 }).expect(401);
+    // Neither is a workspace the account does not belong to.
+    await refresh(undefined, 'not-a-member').expect(401);
+    // A renewal after the tab's last activity (another workspace, or a fresh
+    // sign-in) keeps the session.
+    await refresh({ idleForMs: 20 * 60 * 1000 }).expect(200);
+
+    const session = { accessToken: refreshed.body.accessToken, slug: 'idle-co' };
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    const musician = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Idle Player',
+        email: 'idle@example.org',
+        instruments: [{ instrumentId: instruments.body[0].id, rank: 1 }],
+      })
+      .expect(201);
+
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'idle-co' });
+    const db = getTenantModels(tenant!.dbName);
+    const { token, hash } = createOpaqueToken();
+    await db.MusicianLoginToken.create({
+      musicianId: musician.body.id,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const verified = await request(app)
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'idle-co')
+      .send({ token })
+      .expect(200);
+    expect(lifetime(verified.body.accessToken)).toBe(21 * 60);
+
+    const renewed = await request(app)
+      .post('/api/v1/musician/renew')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
+      .expect(200);
+    expect(lifetime(renewed.body.accessToken)).toBe(21 * 60);
+    await request(app).post('/api/v1/musician/renew').expect(401);
+
+    // A long-lived token from before the idle limit is refused once it is idle.
+    const legacy = jwt.sign(
+      {
+        sub: musician.body.id,
+        tenantId: String(tenant!._id),
+        scope: 'musician',
+        iat: Math.floor(Date.now() / 1000) - 30 * 60,
+      },
+      process.env.JWT_ACCESS_SECRET!,
+      { issuer: 'score-assign', expiresIn: '7d' },
+    );
+    await request(app)
+      .post('/api/v1/musician/renew')
+      .set('Authorization', `Bearer ${legacy}`)
+      .expect(401);
+  });
+});
+

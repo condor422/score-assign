@@ -212,6 +212,12 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Musicians',
         body: ['Musicians do not need an account. They open the parts link that the director emails them.'],
       },
+      {
+        heading: 'Staying signed in',
+        body: [
+          'You are signed out after 20 minutes without activity and brought back to this page. Activity in any open tab of your workspace keeps you signed in.',
+        ],
+      },
     ],
   },
   'sign-up': {
@@ -260,6 +266,12 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Signing in',
         body: [
           'Enter the email you registered with and we will send you a sign-in link. No password is needed; the link works for 30 minutes.',
+        ],
+      },
+      {
+        heading: 'Staying signed in',
+        body: [
+          'After 20 minutes without activity you are signed out. Request a new link to see your parts again.',
         ],
       },
       {

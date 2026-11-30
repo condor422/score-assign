@@ -146,6 +146,23 @@ musicianPortalRouter.get(
   }),
 );
 
+/** Activity in the portal renews the token, so only idle sessions run out. */
+musicianPortalRouter.post(
+  '/renew',
+  asyncRoute(async (req: Request, res) => {
+    const { tenant, db } = tenantContext(req);
+    const musician = await db.Musician.exists({ _id: req.musicianAuth!.musicianId });
+    if (!musician) throw unauthorized('Musician not found');
+    res.json({
+      accessToken: signMusicianToken({
+        sub: req.musicianAuth!.musicianId,
+        tenantId: String(tenant._id),
+        scope: 'musician',
+      }),
+    });
+  }),
+);
+
 musicianPortalRouter.post(
   '/confirm',
   asyncRoute(async (req: Request, res) => {
