@@ -193,7 +193,9 @@ export interface Quote {
 
 export interface MyParts {
   tenant: { name: string; slug: string };
-  musician: { id: string; name: string; email: string };
+  musician: { id: string; name: string; email: string; groupIds: string[] };
+  /** The musician's groups plus any group they have parts for. */
+  groups: Group[];
   assignments: {
     id: string;
     seasonName: string | null;
@@ -201,5 +203,7 @@ export interface MyParts {
     instrumentName: string;
     partLabel: string;
     confirmation: 'pending' | 'accepted' | 'declined';
+    /** Groups the part is played for; empty when the program has no groups. */
+    groupIds: string[];
   }[];
 }
