@@ -190,9 +190,6 @@ authRouter.post(
       throw unauthorized('Refresh token is no longer valid');
     }
 
-    record.revokedAt = new Date();
-    await record.save();
-
     const user = await PlatformUser.findById(record.userId);
     if (!user) throw unauthorized('Account no longer exists');
 
@@ -203,7 +200,12 @@ authRouter.post(
     const membership = tenant
       ? user.memberships.find((m) => String(m.tenantId) === String(tenant._id))
       : undefined;
+    // Checked before revoking so a workspace this account can't use leaves the
+    // shared cookie working for the workspaces it can.
     if (!tenant || !membership) throw unauthorized('No access to this workspace');
+
+    record.revokedAt = new Date();
+    await record.save();
 
     const sessionStartedAt = record.sessionStartedAt ?? record.createdAt;
     const refresh = await issueRefreshToken(user._id, sessionStartedAt);
