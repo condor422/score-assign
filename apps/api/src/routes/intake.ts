@@ -186,19 +186,31 @@ publicIntakeRouter.post(
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { token } = musicianTokenSchema.parse(req.body);
+    const confirmTokenHash = hashToken(token);
     // Claiming the token atomically makes the link single-use.
     const response = await db.IntakeResponse.findOneAndUpdate(
-      {
-        confirmTokenHash: hashToken(token),
-        status: 'pending',
-        confirmExpiresAt: { $gt: new Date() },
-      },
+      { confirmTokenHash, status: 'pending', confirmExpiresAt: { $gt: new Date() } },
       { $set: { status: 'linked', confirmTokenHash: null, confirmExpiresAt: null } },
-      { new: true },
     );
     if (!response?.musicianId) throw unauthorized('That confirmation link is no longer valid');
 
-    const musician = await applyToMusician(db, response.musicianId, response);
+    let musician;
+    try {
+      musician = await applyToMusician(db, response.musicianId, response);
+    } catch (err) {
+      // Hand the link back so the musician can retry it.
+      await db.IntakeResponse.updateOne(
+        { _id: response._id },
+        {
+          $set: {
+            status: 'pending',
+            confirmTokenHash,
+            confirmExpiresAt: response.confirmExpiresAt,
+          },
+        },
+      );
+      throw err;
+    }
     if (!musician) throw notFound('That musician is no longer registered');
     res.json({ ok: true, name: musician.name });
   }),
