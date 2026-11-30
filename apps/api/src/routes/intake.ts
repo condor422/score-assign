@@ -6,6 +6,7 @@ import { resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, forbidden, notFound, unauthorized } from '../middleware/errors.js';
 import { assertCapacity } from '../middleware/entitlements.js';
 import { emailProvider, registrationUpdateEmail } from '../services/email.js';
+import { resolveGroupIds } from '../services/groups.js';
 import { validateAndNormalize } from '../services/intakeNormalizer.js';
 import { createOpaqueToken, hashToken } from '../services/tokens.js';
 import type { IntakeResponseDoc, TenantModels } from '../models/tenant.js';
@@ -23,6 +24,10 @@ async function applyToMusician(
   response: Pick<IntakeResponseDoc, '_id' | 'normalized'>,
 ) {
   const normalized = response.normalized;
+  // A pending update can wait a day, so drop groups deleted in the meantime.
+  const groupIds = normalized.groupIds
+    ? await resolveGroupIds(db, normalized.groupIds.map(String))
+    : undefined;
   return db.Musician.findOneAndUpdate(
     { _id: musicianId },
     {
@@ -34,7 +39,7 @@ async function applyToMusician(
         experienceLevel: normalized.experienceLevel,
         difficultyPreference: normalized.difficultyPreference,
         active: true,
-        ...(normalized.groupIds ? { groupIds: normalized.groupIds } : {}),
+        ...(groupIds ? { groupIds } : {}),
       },
       $addToSet: { sourceResponseIds: response._id },
     },
