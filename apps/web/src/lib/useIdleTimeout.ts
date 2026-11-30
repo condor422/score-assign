@@ -7,15 +7,15 @@ const RENEW_EVERY_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
 /**
- * The last activity recorded under `storageKey` if this origin timed out
- * recently enough that the server may still accept its refresh cookie, else
- * null. Older records are ignored because that cookie has lapsed by now.
+ * How long this origin has been idle if it timed out recently enough that the
+ * server may still accept its refresh cookie, else null. Older records are
+ * ignored because that cookie has lapsed by now.
  */
 export function recentTimeout(storageKey: string): number | null {
   try {
     const last = Number(localStorage.getItem(storageKey));
     const age = Date.now() - last;
-    return last > 0 && age >= IDLE_MS && age < IDLE_MS + 2 * 60 * 1000 ? last : null;
+    return last > 0 && age >= IDLE_MS && age < IDLE_MS + 2 * 60 * 1000 ? age : null;
   } catch {
     return null;
   }
