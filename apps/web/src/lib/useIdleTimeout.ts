@@ -9,12 +9,13 @@ const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touc
 /**
  * Calls `onIdle` after SESSION_IDLE_MINUTES without user activity, and
  * `onActive` (throttled) while the user is active so the server session is
- * renewed. The last activity time is shared through localStorage, so a busy
- * tab keeps the user's other tabs of the same app signed in too.
+ * renewed. With a `storageKey`, the last activity time is shared through
+ * localStorage, so a busy tab keeps the user's other tabs signed in too; only
+ * use it when every tab can renew from shared credentials (a cookie).
  */
 export function useIdleTimeout(options: {
   enabled: boolean;
-  storageKey: string;
+  storageKey?: string;
   onIdle(): void;
   onActive(): void;
 }): void {
@@ -30,6 +31,7 @@ export function useIdleTimeout(options: {
 
     const write = (now: number): void => {
       lastWrite = now;
+      if (!storageKey) return;
       try {
         localStorage.setItem(storageKey, String(now));
       } catch {
@@ -37,6 +39,7 @@ export function useIdleTimeout(options: {
       }
     };
     const sharedLastActivity = (): number => {
+      if (!storageKey) return lastActivity;
       try {
         return Math.max(lastActivity, Number(localStorage.getItem(storageKey)) || 0);
       } catch {

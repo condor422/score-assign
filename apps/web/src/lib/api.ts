@@ -13,10 +13,13 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
-let onUnauthorized: (() => void) | null = null;
+let onUnauthorized: (() => Promise<boolean>) | null = null;
 
-/** Called when the stored session token is rejected, e.g. after it expired. */
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+/**
+ * Called when the stored session token is rejected, e.g. after it expired.
+ * Resolves true once the session is renewed, and the request is retried.
+ */
+export function setUnauthorizedHandler(handler: (() => Promise<boolean>) | null): void {
   onUnauthorized = handler;
 }
 
@@ -70,7 +73,10 @@ interface RequestOptions {
   token?: string | null;
 }
 
-export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+/** Routes that do not use the director session, so a 401 there says nothing about it. */
+const PUBLIC_PREFIXES = ['/auth/', '/musician-auth/', '/public/'];
+
+export async function api<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = options.token ?? accessToken;
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -89,8 +95,16 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const text = await response.text();
   const payload = text ? (JSON.parse(text) as unknown) : null;
 
-  if (response.status === 401 && options.token === undefined && accessToken && !path.startsWith('/auth/')) {
-    onUnauthorized?.();
+  if (
+    response.status === 401 &&
+    !retried &&
+    options.token === undefined &&
+    accessToken &&
+    onUnauthorized &&
+    !PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
+    (await onUnauthorized())
+  ) {
+    return api<T>(path, options, true);
   }
 
   if (!response.ok) {

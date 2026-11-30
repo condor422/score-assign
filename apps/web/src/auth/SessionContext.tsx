@@ -41,7 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [timedOut, setTimedOut] = useState(false);
-  const renewing = useRef<Promise<void> | null>(null);
+  const renewing = useRef<Promise<boolean> | null>(null);
 
   const adopt = useCallback((next: SessionResponse) => {
     // Each workspace lives on its own subdomain. In production the refresh
@@ -63,26 +63,35 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
     // and the server lets it lapse on its own once all of them are idle.
   }, []);
 
-  // Renews quietly: only the token changes, so pages do not re-render.
-  const renew = useCallback(() => {
+  // Renews quietly: only the token changes, so pages do not re-render. A tab
+  // kept alive by activity in another tab may hold an expired access token,
+  // but the refresh cookie is shared, so renewing still works there.
+  const renew = useCallback((): Promise<boolean> => {
     renewing.current ??= api<SessionResponse>('/auth/refresh', { method: 'POST' })
-      .then((next) => setAccessToken(next.accessToken))
-      .catch(expire)
+      .then((next) => {
+        setAccessToken(next.accessToken);
+        return true;
+      })
+      .catch(() => {
+        expire();
+        return false;
+      })
       .finally(() => {
         renewing.current = null;
       });
+    return renewing.current;
   }, [expire]);
 
   useEffect(() => {
-    setUnauthorizedHandler(session ? expire : null);
+    setUnauthorizedHandler(session ? renew : null);
     return () => setUnauthorizedHandler(null);
-  }, [session, expire]);
+  }, [session, renew]);
 
   useIdleTimeout({
     enabled: Boolean(session),
     storageKey: 'sa_last_activity',
     onIdle: expire,
-    onActive: renew,
+    onActive: () => void renew(),
   });
 
   // On load, trade the httpOnly refresh cookie for an access token so a page

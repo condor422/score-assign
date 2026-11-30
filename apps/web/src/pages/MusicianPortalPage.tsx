@@ -51,8 +51,8 @@ export function MusicianPortalPage(): JSX.Element {
   }, [queryClient]);
 
   useIdleTimeout({
+    // Not shared across tabs: each tab holds its own token and renews only that.
     enabled: Boolean(token),
-    storageKey: 'sa_musician_last_activity',
     onIdle: expire,
     onActive: () => {
       api<{ accessToken: string }>('/musician/renew', { method: 'POST', token })
