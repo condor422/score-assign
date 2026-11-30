@@ -15,7 +15,7 @@ import {
   tenantSlugFromHost,
   workspaceUrl,
 } from '../lib/api';
-import { useIdleTimeout } from '../lib/useIdleTimeout';
+import { idleExpired, useIdleTimeout } from '../lib/useIdleTimeout';
 import type { SessionResponse } from '../lib/types';
 
 interface SessionState {
@@ -36,6 +36,8 @@ interface SessionState {
 }
 
 const SessionContext = createContext<SessionState | null>(null);
+
+const ACTIVITY_KEY = 'sa_last_activity';
 
 export function SessionProvider({ children }: { children: ReactNode }): JSX.Element {
   const [session, setSession] = useState<SessionResponse | null>(null);
@@ -97,7 +99,7 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
 
   useIdleTimeout({
     enabled: Boolean(session),
-    storageKey: 'sa_last_activity',
+    storageKey: ACTIVITY_KEY,
     onIdle: expire,
     onActive: () => void renew(),
   });
@@ -105,6 +107,13 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   // On load, trade the httpOnly refresh cookie for an access token so a page
   // reload does not force the director to sign in again.
   useEffect(() => {
+    // The refresh cookie can outlive the idle limit by up to a minute, so a
+    // reload right after a timeout must not quietly restore the session.
+    if (idleExpired(ACTIVITY_KEY)) {
+      setTimedOut(true);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     api<SessionResponse>('/auth/refresh', { method: 'POST' })
       .then((next) => {

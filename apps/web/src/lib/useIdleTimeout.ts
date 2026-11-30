@@ -6,6 +6,16 @@ const IDLE_MS = SESSION_IDLE_MINUTES * 60 * 1000;
 const RENEW_EVERY_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
+/** Whether the activity recorded under `storageKey` is older than the idle limit. */
+export function idleExpired(storageKey: string): boolean {
+  try {
+    const last = Number(localStorage.getItem(storageKey));
+    return last > 0 && Date.now() - last >= IDLE_MS;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Calls `onIdle` after SESSION_IDLE_MINUTES without user activity, and
  * `onActive` (throttled) while the user is active so the server session is
