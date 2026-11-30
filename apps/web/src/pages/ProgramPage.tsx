@@ -1,36 +1,34 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
-import type { Instrument, Season, Song } from '../lib/types';
+import { GroupPicker } from '../components/GroupPicker';
+import { ProgramSettings } from '../components/ProgramSettings';
+import { SongCard } from '../components/SongCard';
+import { useCurrentProgram } from '../lib/program';
+import type { Board, BoardPart, Group, Instrument, Song } from '../lib/types';
 
-interface Part {
-  id: string;
-  songId: string;
-  songTitle: string;
-  instrumentId: string;
-  instrumentName: string;
-  partNumber: number;
-  partLabel: string;
-  difficulty: 'easier' | 'moderate' | 'challenging';
-  minPlayers: number;
-  maxPlayers: number;
-}
+type Difficulty = BoardPart['difficulty'];
 
 export function ProgramPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [songTitle, setSongTitle] = useState('');
   const [composer, setComposer] = useState('');
+  const [songGroupIds, setSongGroupIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [expandedSongId, setExpandedSongId] = useState<string | null>(null);
   const [partForm, setPartForm] = useState({
     songId: '',
     instrumentId: '',
     count: 2,
-    difficulty: 'moderate' as Part['difficulty'],
+    difficulty: 'moderate' as Difficulty,
+    minPlayers: 1,
     maxPlayers: 1,
   });
 
-  const seasons = useQuery({ queryKey: ['seasons'], queryFn: () => api<Season[]>('/seasons') });
-  const seasonId = seasons.data?.[0]?.id ?? null;
+  const { programs, program, setProgramId } = useCurrentProgram();
+  const seasonId = program?.id ?? null;
+  const allGroups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
+  const programGroups = (allGroups.data ?? []).filter((g) => program?.groupIds.includes(g.id));
   const instruments = useQuery({
     queryKey: ['instruments'],
     queryFn: () => api<Instrument[]>('/instruments'),
@@ -40,11 +38,17 @@ export function ProgramPage(): JSX.Element {
     queryFn: () => api<Song[]>(`/seasons/${seasonId}/songs`),
     enabled: Boolean(seasonId),
   });
-  const parts = useQuery({
-    queryKey: ['parts', seasonId],
-    queryFn: () => api<Part[]>(`/seasons/${seasonId}/parts`),
+  const board = useQuery({
+    queryKey: ['board', seasonId],
+    queryFn: () => api<Board>(`/seasons/${seasonId}/board`),
     enabled: Boolean(seasonId),
   });
+
+  function refreshParts(): void {
+    void queryClient.invalidateQueries({ queryKey: ['board', seasonId] });
+    void queryClient.invalidateQueries({ queryKey: ['parts', seasonId] });
+    void queryClient.invalidateQueries({ queryKey: ['usage'] });
+  }
 
   const fail = (caught: unknown): void =>
     setError(caught instanceof ApiError ? caught.message : 'Something went wrong');
@@ -53,11 +57,16 @@ export function ProgramPage(): JSX.Element {
     mutationFn: () =>
       api<{ id: string }>(`/seasons/${seasonId}/songs`, {
         method: 'POST',
-        body: { title: songTitle, ...(composer ? { composer } : {}) },
+        body: {
+          title: songTitle,
+          ...(composer ? { composer } : {}),
+          groupIds: songGroupIds.filter((id) => program?.groupIds.includes(id)),
+        },
       }),
     onSuccess: () => {
       setSongTitle('');
       setComposer('');
+      setSongGroupIds([]);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ['songs', seasonId] });
     },
@@ -73,23 +82,16 @@ export function ProgramPage(): JSX.Element {
           instrumentId: partForm.instrumentId,
           count: partForm.count,
           difficulty: partForm.difficulty,
+          minPlayers: partForm.minPlayers,
           maxPlayers: partForm.maxPlayers,
         },
       }),
     onSuccess: () => {
       setError(null);
-      void queryClient.invalidateQueries({ queryKey: ['parts', seasonId] });
-      void queryClient.invalidateQueries({ queryKey: ['usage'] });
+      setExpandedSongId(partForm.songId);
+      refreshParts();
     },
     onError: fail,
-  });
-
-  const removePart = useMutation({
-    mutationFn: (partId: string) => api(`/parts/${partId}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['parts', seasonId] });
-      void queryClient.invalidateQueries({ queryKey: ['usage'] });
-    },
   });
 
   return (
@@ -101,12 +103,18 @@ export function ProgramPage(): JSX.Element {
         </p>
       </div>
 
+      <ProgramSettings programs={programs ?? []} program={program} onSelect={setProgramId} />
+
       {error ? (
         <div className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
           {error}
         </div>
       ) : null}
 
+      {!program ? (
+        <div className="card text-sm text-slate-500">Create a program to start adding songs.</div>
+      ) : (
+      <>
       <div className="grid gap-4 md:grid-cols-2">
         <form
           className="card space-y-3"
@@ -139,6 +147,17 @@ export function ProgramPage(): JSX.Element {
               onChange={(e) => setComposer(e.target.value)}
             />
           </div>
+          {programGroups.length > 0 ? (
+            <div>
+              <span className="label">Played by</span>
+              <GroupPicker
+                groups={programGroups}
+                value={songGroupIds}
+                onChange={setSongGroupIds}
+                allLabel="All groups"
+              />
+            </div>
+          ) : null}
           <button className="btn-primary" type="submit" disabled={addSong.isPending}>
             Add song
           </button>
@@ -190,7 +209,7 @@ export function ProgramPage(): JSX.Element {
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div>
               <label className="label" htmlFor="part-count">
                 How many
@@ -215,7 +234,7 @@ export function ProgramPage(): JSX.Element {
                 className="input"
                 value={partForm.difficulty}
                 onChange={(e) =>
-                  setPartForm((prev) => ({ ...prev, difficulty: e.target.value as Part['difficulty'] }))
+                  setPartForm((prev) => ({ ...prev, difficulty: e.target.value as Difficulty }))
                 }
               >
                 <option value="easier">Easier</option>
@@ -224,8 +243,22 @@ export function ProgramPage(): JSX.Element {
               </select>
             </div>
             <div>
+              <label className="label" htmlFor="part-min">
+                Min players
+              </label>
+              <input
+                id="part-min"
+                className="input"
+                type="number"
+                min={1}
+                max={50}
+                value={partForm.minPlayers}
+                onChange={(e) => setPartForm((prev) => ({ ...prev, minPlayers: Number(e.target.value) }))}
+              />
+            </div>
+            <div>
               <label className="label" htmlFor="part-max">
-                Players each
+                Max players
               </label>
               <input
                 id="part-max"
@@ -244,52 +277,32 @@ export function ProgramPage(): JSX.Element {
         </form>
       </div>
 
-      <div className="card">
-        <h2 className="mb-2 text-sm font-semibold">Parts ({parts.data?.length ?? 0})</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-slate-500">
-              <tr>
-                <th className="py-2">Song</th>
-                <th className="py-2">Instrument</th>
-                <th className="py-2">Part</th>
-                <th className="py-2">Difficulty</th>
-                <th className="py-2">Players</th>
-                <th className="py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {parts.data?.map((part) => (
-                <tr key={part.id} className="border-t border-slate-100">
-                  <td className="py-2">{part.songTitle}</td>
-                  <td className="py-2">{part.instrumentName}</td>
-                  <td className="py-2">{part.partLabel}</td>
-                  <td className="py-2">{part.difficulty}</td>
-                  <td className="py-2">
-                    {part.minPlayers}–{part.maxPlayers}
-                  </td>
-                  <td className="py-2 text-right">
-                    <button
-                      type="button"
-                      className="text-xs text-slate-500 underline"
-                      onClick={() => removePart.mutate(part.id)}
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {parts.data?.length === 0 ? (
-                <tr>
-                  <td className="py-3 text-slate-500" colSpan={6}>
-                    No parts yet.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+      <div>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold">Songs ({songs.data?.length ?? 0})</h2>
+          <p className="hint">Click a song to see its parts. Drag the handle to reorder them.</p>
         </div>
+        {songs.data?.length === 0 ? (
+          <div className="card text-sm text-slate-500">No songs yet. Add one above.</div>
+        ) : (
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {songs.data?.map((song) => (
+              <SongCard
+                key={song.id}
+                song={song}
+                parts={board.data?.parts.filter((p) => p.songId === song.id) ?? []}
+                instruments={instruments.data ?? []}
+                groups={programGroups}
+                expanded={expandedSongId === song.id}
+                onToggle={() => setExpandedSongId((id) => (id === song.id ? null : song.id))}
+                onChanged={refreshParts}
+              />
+            ))}
+          </div>
+        )}
       </div>
+      </>
+      )}
     </div>
   );
 }

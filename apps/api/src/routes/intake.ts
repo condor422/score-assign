@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
+import { Types } from 'mongoose';
 import { intakeSubmissionSchema } from '@score-assign/shared';
 import { resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, forbidden, notFound } from '../middleware/errors.js';
@@ -26,7 +27,10 @@ publicIntakeRouter.get(
     if (form.opensAt && form.opensAt > now) throw forbidden('This form is not open yet');
     if (form.closesAt && form.closesAt < now) throw forbidden('This form has closed');
 
-    const instruments = await db.Instrument.find({ active: true }).sort({ order: 1 }).lean();
+    const [instruments, groups] = await Promise.all([
+      db.Instrument.find({ active: true }).sort({ order: 1 }).lean(),
+      db.Group.find({}).collation({ locale: 'en' }).sort({ name: 1 }).lean(),
+    ]);
     res.json({
       tenant: { name: tenant.name, slug: tenant.slug },
       form: {
@@ -37,6 +41,7 @@ publicIntakeRouter.get(
         fields: [...form.fields].sort((a, b) => a.order - b.order),
       },
       instruments: instruments.map((i) => ({ id: String(i._id), name: i.name })),
+      groups: groups.map((g) => ({ id: String(g._id), name: g.name })),
     });
   }),
 );
@@ -57,8 +62,12 @@ publicIntakeRouter.post(
     if (!form) throw notFound('Form not found');
     if (form.status !== 'open') throw forbidden('This form is not currently accepting responses');
 
-    const instruments = await db.Instrument.find({ active: true }).lean();
-    const normalized = validateAndNormalize(form, body.answers, instruments);
+    const [instruments, groups] = await Promise.all([
+      db.Instrument.find({ active: true }).lean(),
+      db.Group.find({}, { _id: 1 }).lean(),
+    ]);
+    const normalized = validateAndNormalize(form, body.answers, instruments, groups);
+    const groupIds = normalized.groupIds?.map((id) => new Types.ObjectId(id));
 
     const existingMusician = await db.Musician.findOne({ email: normalized.email });
     if (!existingMusician) {
@@ -73,7 +82,7 @@ publicIntakeRouter.post(
       ip: req.ip ?? null,
       userAgent: req.get('user-agent') ?? null,
       answers: body.answers,
-      normalized,
+      normalized: { ...normalized, groupIds },
       status: 'new',
     });
 
@@ -89,6 +98,7 @@ publicIntakeRouter.post(
               experienceLevel: normalized.experienceLevel,
               difficultyPreference: normalized.difficultyPreference,
               active: true,
+              ...(groupIds ? { groupIds } : {}),
             },
             $addToSet: { sourceResponseIds: response._id },
           },
@@ -102,6 +112,7 @@ publicIntakeRouter.post(
           willingToDouble: normalized.willingToDouble,
           experienceLevel: normalized.experienceLevel,
           difficultyPreference: normalized.difficultyPreference,
+          groupIds: groupIds ?? [],
           sourceResponseIds: [response._id],
         });
 

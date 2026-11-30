@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useSession } from '../auth/SessionContext';
-import type { FormSummary, Season, Usage } from '../lib/types';
+import { formatProgramDate, useCurrentProgram } from '../lib/program';
+import type { FormSummary, Usage } from '../lib/types';
 
 function Meter({ label, used, limit }: { label: string; used: number; limit: number }): JSX.Element {
   const pct = limit === 0 ? 0 : Math.min(100, Math.round((used / limit) * 100));
@@ -27,7 +28,7 @@ function Meter({ label, used, limit }: { label: string; used: number; limit: num
 export function DashboardPage(): JSX.Element {
   const { session } = useSession();
   const usage = useQuery({ queryKey: ['usage'], queryFn: () => api<Usage>('/usage') });
-  const seasons = useQuery({ queryKey: ['seasons'], queryFn: () => api<Season[]>('/seasons') });
+  const { program } = useCurrentProgram();
   const forms = useQuery({ queryKey: ['forms'], queryFn: () => api<FormSummary[]>('/forms') });
 
   const openForm = forms.data?.find((f) => f.status === 'open') ?? forms.data?.[0];
@@ -90,11 +91,11 @@ export function DashboardPage(): JSX.Element {
         </div>
 
         <div className="card space-y-2">
-          <h2 className="text-sm font-semibold">Season</h2>
-          {seasons.data?.[0] ? (
+          <h2 className="text-sm font-semibold">Program</h2>
+          {program ? (
             <>
-              <p className="text-sm">{seasons.data[0].name}</p>
-              <p className="hint">{seasons.data[0].status}</p>
+              <p className="text-sm">{program.name}</p>
+              <p className="hint">{formatProgramDate(program.concertDate)}</p>
               <div className="flex gap-2">
                 <Link className="btn-secondary" to="/program">
                   Songs &amp; parts

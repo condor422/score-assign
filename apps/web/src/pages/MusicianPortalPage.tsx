@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
+import { GroupPicker } from '../components/GroupPicker';
 import type { MyParts } from '../lib/types';
 
 /**
@@ -15,6 +16,8 @@ export function MusicianPortalPage(): JSX.Element {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // null until the musician changes it: then the view follows their own groups.
+  const [groupFilter, setGroupFilter] = useState<string[] | null>(null);
 
   const verify = useMutation({
     mutationFn: (linkToken: string) =>
@@ -50,6 +53,16 @@ export function MusicianPortalPage(): JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['my-parts', token] });
     },
   });
+
+  const data = parts.data;
+  const shownGroups = groupFilter ?? data?.musician.groupIds ?? [];
+  const groupName = new Map((data?.groups ?? []).map((g) => [g.id, g.name]));
+  const visible = (data?.assignments ?? []).filter(
+    (a) =>
+      shownGroups.length === 0 ||
+      a.groupIds.length === 0 ||
+      a.groupIds.some((g) => shownGroups.includes(g)),
+  );
 
   if (!token) {
     return (
@@ -96,8 +109,20 @@ export function MusicianPortalPage(): JSX.Element {
         <p className="hint">{parts.data?.musician.name}</p>
       </header>
 
+      {data && data.groups.length > 0 ? (
+        <div className="mb-4 space-y-1">
+          <p className="text-sm font-medium text-slate-700">Groups</p>
+          <GroupPicker
+            groups={data.groups}
+            value={shownGroups}
+            onChange={setGroupFilter}
+            allLabel="All groups"
+          />
+        </div>
+      ) : null}
+
       <div className="space-y-3">
-        {parts.data?.assignments.map((assignment) => (
+        {visible.map((assignment) => (
           <div key={assignment.id} className="card flex items-center justify-between gap-4">
             <div>
               <p className="font-medium">
@@ -107,6 +132,15 @@ export function MusicianPortalPage(): JSX.Element {
                 {assignment.songTitle}
                 {assignment.seasonName ? ` · ${assignment.seasonName}` : ''}
               </p>
+              {assignment.groupIds.length > 0 ? (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {assignment.groupIds.map((id) => (
+                    <span key={id} className="badge bg-champagne/60 text-maroon">
+                      {groupName.get(id) ?? 'Group'}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
             {assignment.confirmation === 'pending' ? (
               <div className="flex gap-2">
@@ -138,8 +172,10 @@ export function MusicianPortalPage(): JSX.Element {
             )}
           </div>
         ))}
-        {parts.data?.assignments.length === 0 ? (
+        {data?.assignments.length === 0 ? (
           <p className="hint">You have no parts yet. Your director will assign them soon.</p>
+        ) : data && visible.length === 0 ? (
+          <p className="hint">No parts in the groups you picked.</p>
         ) : null}
       </div>
     </div>

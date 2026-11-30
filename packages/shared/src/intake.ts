@@ -39,6 +39,7 @@ export const fieldRoles = [
   'experience',
   'difficulty',
   'notes',
+  'groups',
 ] as const;
 export const fieldRoleSchema = z.enum(fieldRoles);
 export type FieldRole = z.infer<typeof fieldRoleSchema>;

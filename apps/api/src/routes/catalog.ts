@@ -1,16 +1,23 @@
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import {
+  groupSchema,
+  musicianGroupsSchema,
   musicianSchema,
   ordinalPartLabel,
+  partOrderSchema,
   partSchema,
+  partUpdateSchema,
   partsBulkSchema,
   seasonSchema,
+  seasonUpdateSchema,
   songSchema,
+  songUpdateSchema,
 } from '@score-assign/shared';
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
 import { assertCapacity, currentUsage, effectiveLimits } from '../middleware/entitlements.js';
+import { resolveGroupIds } from '../services/groups.js';
 
 export const catalogRouter = Router();
 catalogRouter.use(requireAuth);
@@ -38,6 +45,69 @@ catalogRouter.post(
   }),
 );
 
+const isDuplicateKey = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
+
+catalogRouter.get(
+  '/groups',
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const groups = await db.Group.find({}).collation({ locale: 'en' }).sort({ name: 1 }).lean();
+    res.json(groups.map((g) => ({ id: String(g._id), name: g.name })));
+  }),
+);
+
+catalogRouter.post(
+  '/groups',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { name } = groupSchema.parse(req.body);
+    try {
+      const created = await db.Group.create({ name });
+      res.status(201).json({ id: String(created._id), name: created.name });
+    } catch (error) {
+      if (isDuplicateKey(error)) throw badRequest(`A group named "${name}" already exists`);
+      throw error;
+    }
+  }),
+);
+
+catalogRouter.patch(
+  '/groups/:groupId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { name } = groupSchema.parse(req.body);
+    try {
+      const updated = await db.Group.findByIdAndUpdate(req.params.groupId, { $set: { name } }, { new: true });
+      if (!updated) throw notFound('Group not found');
+      res.json({ id: String(updated._id), name: updated.name });
+    } catch (error) {
+      if (isDuplicateKey(error)) throw badRequest(`A group named "${name}" already exists`);
+      throw error;
+    }
+  }),
+);
+
+/** Deleting a group removes it from every musician, program and song. */
+catalogRouter.delete(
+  '/groups/:groupId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const group = await db.Group.findByIdAndDelete(req.params.groupId);
+    if (!group) throw notFound('Group not found');
+    const pull = { $pull: { groupIds: group._id } };
+    await Promise.all([
+      db.Musician.updateMany({ groupIds: group._id }, pull),
+      db.Season.updateMany({ groupIds: group._id }, pull),
+      db.Song.updateMany({ groupIds: group._id }, pull),
+    ]);
+    res.status(204).end();
+  }),
+);
+
 catalogRouter.get(
   '/seasons',
   asyncRoute(async (req: Request, res) => {
@@ -51,6 +121,7 @@ catalogRouter.get(
         concertDate: s.concertDate,
         venue: s.venue,
         intakeFormId: s.intakeFormId ? String(s.intakeFormId) : null,
+        groupIds: (s.groupIds ?? []).map(String),
       })),
     );
   }),
@@ -67,8 +138,33 @@ catalogRouter.post(
       concertDate: input.concertDate ?? null,
       venue: input.venue ?? null,
       notes: input.notes ?? null,
+      groupIds: await resolveGroupIds(db, input.groupIds ?? []),
     });
     res.status(201).json({ id: String(created._id), name: created.name });
+  }),
+);
+
+catalogRouter.patch(
+  '/seasons/:seasonId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const input = seasonUpdateSchema.parse(req.body);
+    const set: Record<string, unknown> = {};
+    if (input.name !== undefined) set.name = input.name;
+    if (input.concertDate !== undefined) set.concertDate = input.concertDate;
+    if (input.venue !== undefined) set.venue = input.venue;
+    if (input.groupIds !== undefined) set.groupIds = await resolveGroupIds(db, input.groupIds);
+    const updated = await db.Season.findByIdAndUpdate(req.params.seasonId, { $set: set }, { new: true });
+    if (!updated) throw notFound('Program not found');
+    if (input.groupIds !== undefined) {
+      // A song cannot keep a group that is no longer in its program.
+      await db.Song.updateMany(
+        { seasonId: updated._id },
+        { $pull: { groupIds: { $nin: updated.groupIds } } },
+      );
+    }
+    res.json({ id: String(updated._id), name: updated.name });
   }),
 );
 
@@ -84,6 +180,7 @@ catalogRouter.get(
         composer: s.composer,
         arranger: s.arranger,
         order: s.order,
+        groupIds: (s.groupIds ?? []).map(String),
       })),
     );
   }),
@@ -96,6 +193,9 @@ catalogRouter.post(
     const { tenant, db } = tenantContext(req);
     const input = songSchema.parse(req.body);
     await assertCapacity(tenant, db, 'songs');
+    const season = await db.Season.findById(req.params.seasonId, { groupIds: 1 }).lean();
+    if (!season) throw notFound('Program not found');
+    const groupIds = await songGroupsWithin(db, input.groupIds ?? [], season.groupIds ?? []);
     const count = await db.Song.countDocuments({ seasonId: req.params.seasonId });
     const created = await db.Song.create({
       seasonId: new Types.ObjectId(req.params.seasonId),
@@ -104,8 +204,41 @@ catalogRouter.post(
       arranger: input.arranger ?? null,
       notes: input.notes ?? null,
       order: input.order ?? count,
+      groupIds,
     });
     res.status(201).json({ id: String(created._id), title: created.title });
+  }),
+);
+
+async function songGroupsWithin(
+  db: ReturnType<typeof tenantContext>['db'],
+  ids: string[],
+  programGroups: Types.ObjectId[],
+): Promise<Types.ObjectId[]> {
+  const resolved = await resolveGroupIds(db, ids);
+  const allowed = new Set(programGroups.map(String));
+  if (resolved.some((id) => !allowed.has(String(id)))) {
+    throw badRequest('A song can only use groups that perform in its program');
+  }
+  return resolved;
+}
+
+catalogRouter.patch(
+  '/songs/:songId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const input = songUpdateSchema.parse(req.body);
+    const song = await db.Song.findById(req.params.songId);
+    if (!song) throw notFound('Song not found');
+    if (input.title !== undefined) song.title = input.title;
+    if (input.composer !== undefined) song.composer = input.composer;
+    if (input.groupIds !== undefined) {
+      const season = await db.Season.findById(song.seasonId, { groupIds: 1 }).lean();
+      song.groupIds = await songGroupsWithin(db, input.groupIds, season?.groupIds ?? []);
+    }
+    await song.save();
+    res.json({ id: String(song._id), title: song.title, groupIds: song.groupIds.map(String) });
   }),
 );
 
@@ -196,6 +329,98 @@ catalogRouter.post(
   }),
 );
 
+catalogRouter.patch(
+  '/parts/:partId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const input = partUpdateSchema.parse(req.body);
+    const part = await db.Part.findById(req.params.partId);
+    if (!part) throw notFound('Part not found');
+    if (input.instrumentId && !(await db.Instrument.exists({ _id: input.instrumentId }))) {
+      throw badRequest('Unknown instrument');
+    }
+    const minPlayers = input.minPlayers ?? part.minPlayers;
+    const maxPlayers = input.maxPlayers ?? part.maxPlayers;
+    if (maxPlayers < minPlayers) throw badRequest('maxPlayers cannot be lower than minPlayers');
+
+    const set: Record<string, unknown> = {};
+    if (input.instrumentId) set.instrumentId = new Types.ObjectId(input.instrumentId);
+    if (input.partNumber !== undefined) set.partNumber = input.partNumber;
+    if (input.difficulty) set.difficulty = input.difficulty;
+    if (input.minPlayers !== undefined) set.minPlayers = input.minPlayers;
+    if (input.maxPlayers !== undefined) set.maxPlayers = input.maxPlayers;
+    // Checked against the stored values in the same write, so two edits to
+    // opposite bounds cannot combine into min > max.
+    const updated = await db.Part.findOneAndUpdate(
+      {
+        _id: part._id,
+        $expr: {
+          $lte: [input.minPlayers ?? '$minPlayers', input.maxPlayers ?? '$maxPlayers'],
+        },
+      },
+      { $set: set },
+      { new: true },
+    );
+    if (!updated) throw badRequest('maxPlayers cannot be lower than minPlayers');
+
+    const instrumentChanged = String(updated.instrumentId) !== String(part.instrumentId);
+    if (instrumentChanged || updated.partNumber !== part.partNumber) {
+      // Players confirmed a different line, so they need to confirm again.
+      await db.Assignment.updateMany(
+        { partId: part._id },
+        {
+          $set: {
+            instrumentId: updated.instrumentId,
+            confirmation: { status: 'pending', respondedAt: null, note: null },
+          },
+        },
+      );
+    }
+    res.json({ id: String(updated._id), partLabel: ordinalPartLabel(updated.partNumber) });
+  }),
+);
+
+/**
+ * Reorders one song's parts. The song's parts take the new sequence in the
+ * positions they already held, and the season is renumbered 0..n so other
+ * songs' parts keep their relative order.
+ */
+catalogRouter.put(
+  '/songs/:songId/part-order',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { partIds } = partOrderSchema.parse(req.body);
+    const song = await db.Song.findById(req.params.songId, { seasonId: 1 }).lean();
+    if (!song) throw notFound('Song not found');
+    const seasonParts = await db.Part.find({ seasonId: song.seasonId }, { order: 1, songId: 1 })
+      .sort({ order: 1, partNumber: 1, _id: 1 })
+      .lean();
+    const known = new Set(
+      seasonParts.filter((p) => String(p.songId) === String(song._id)).map((p) => String(p._id)),
+    );
+    if (
+      partIds.length !== known.size ||
+      new Set(partIds).size !== partIds.length ||
+      !partIds.every((id) => known.has(id))
+    ) {
+      throw badRequest('partIds must list every part of the song exactly once');
+    }
+    let next = 0;
+    const sequence = seasonParts.map((p) => (known.has(String(p._id)) ? partIds[next++]! : String(p._id)));
+    const currentOrder = new Map(seasonParts.map((p) => [String(p._id), p.order]));
+    const writes = sequence
+      .map((id, order) => ({ id, order }))
+      .filter(({ id, order }) => currentOrder.get(id) !== order)
+      .map(({ id, order }) => ({
+        updateOne: { filter: { _id: new Types.ObjectId(id) }, update: { $set: { order } } },
+      }));
+    if (writes.length > 0) await db.Part.bulkWrite(writes);
+    res.status(204).end();
+  }),
+);
+
 catalogRouter.delete(
   '/parts/:partId',
   requireRole('director'),
@@ -225,6 +450,7 @@ catalogRouter.get(
         difficultyPreference: m.difficultyPreference,
         maxAssignments: m.maxAssignments,
         active: m.active,
+        groupIds: (m.groupIds ?? []).map(String),
       })),
     );
   }),
@@ -241,6 +467,7 @@ catalogRouter.post(
     const created = await db.Musician.create({
       ...input,
       phone: input.phone ?? null,
+      groupIds: await resolveGroupIds(db, input.groupIds ?? []),
       sourceResponseIds: [],
     });
     res.status(201).json({ id: String(created._id), name: created.name });
@@ -252,14 +479,36 @@ catalogRouter.put(
   requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
-    const input = musicianSchema.parse(req.body);
+    const { groupIds, ...input } = musicianSchema.parse(req.body);
     const updated = await db.Musician.findByIdAndUpdate(
       req.params.id,
-      { $set: { ...input, phone: input.phone ?? null } },
+      {
+        $set: {
+          ...input,
+          phone: input.phone ?? null,
+          ...(groupIds !== undefined ? { groupIds: await resolveGroupIds(db, groupIds) } : {}),
+        },
+      },
       { new: true },
     );
     if (!updated) throw notFound('Musician not found');
     res.json({ id: String(updated._id), name: updated.name });
+  }),
+);
+
+catalogRouter.put(
+  '/musicians/:id/groups',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { groupIds } = musicianGroupsSchema.parse(req.body);
+    const updated = await db.Musician.findByIdAndUpdate(
+      req.params.id,
+      { $set: { groupIds: await resolveGroupIds(db, groupIds) } },
+      { new: true },
+    );
+    if (!updated) throw notFound('Musician not found');
+    res.json({ id: String(updated._id), groupIds: updated.groupIds.map(String) });
   }),
 );
 

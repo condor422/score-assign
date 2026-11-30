@@ -44,11 +44,27 @@ export const acceptInviteSchema = z.object({
   password: passwordSchema,
 });
 
+const groupIdsSchema = z.array(z.string().min(1)).max(50);
+
+/** A reusable ensemble within a workspace, e.g. "Monday group". */
+export const groupSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+});
+
 export const seasonSchema = z.object({
   name: z.string().min(1).max(120),
   concertDate: z.coerce.date().optional(),
   venue: z.string().max(200).optional(),
   notes: z.string().max(4000).optional(),
+  /** Groups performing in this program. */
+  groupIds: groupIdsSchema.optional(),
+});
+
+export const seasonUpdateSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  concertDate: z.coerce.date().nullable().optional(),
+  venue: z.string().max(200).nullable().optional(),
+  groupIds: groupIdsSchema.optional(),
 });
 
 export const songSchema = z.object({
@@ -57,7 +73,17 @@ export const songSchema = z.object({
   arranger: z.string().max(200).optional(),
   order: z.number().int().min(0).optional(),
   notes: z.string().max(2000).optional(),
+  /** Groups playing this song; empty means every group in the program. */
+  groupIds: groupIdsSchema.optional(),
 });
+
+export const songUpdateSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  composer: z.string().max(200).nullable().optional(),
+  groupIds: groupIdsSchema.optional(),
+});
+
+export const musicianGroupsSchema = z.object({ groupIds: groupIdsSchema });
 
 export const partSchema = z.object({
   songId: z.string().min(1),
@@ -67,6 +93,19 @@ export const partSchema = z.object({
   minPlayers: z.number().int().min(1).max(50).default(1),
   maxPlayers: z.number().int().min(1).max(50).default(1),
   notes: z.string().max(1000).optional(),
+});
+
+export const partUpdateSchema = z.object({
+  instrumentId: z.string().min(1).optional(),
+  partNumber: z.number().int().min(1).max(99).optional(),
+  difficulty: difficultySchema.optional(),
+  minPlayers: z.number().int().min(1).max(50).optional(),
+  maxPlayers: z.number().int().min(1).max(50).optional(),
+});
+
+/** Every part of one song, in the order they should be listed. */
+export const partOrderSchema = z.object({
+  partIds: z.array(z.string().min(1)).min(1).max(500),
 });
 
 export const partsBulkSchema = z.object({
@@ -89,6 +128,7 @@ export const musicianSchema = z.object({
   difficultyPreference: difficultySchema.nullable().default(null),
   maxAssignments: z.number().int().min(1).max(50).nullable().default(null),
   active: z.boolean().default(true),
+  groupIds: groupIdsSchema.optional(),
 });
 
 export const runAssignmentSchema = z.object({
