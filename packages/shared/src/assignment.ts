@@ -367,9 +367,11 @@ export function runAssignment(
 }
 
 /**
- * Narrows the gap between the busiest and least busy member of each group by
- * moving parts from over-loaded to under-loaded musicians, as long as moves
- * do not reduce total score by more than the balance gain is worth.
+ * Evens out workload by moving parts between musicians. Each move must lower
+ * the sum of squared per-group loads, which narrows the spread inside every
+ * group at once (a combined part changes several groups together) and
+ * guarantees the passes end. A move must also not cost more score than the
+ * load penalty it removes.
  */
 function rebalance(
   states: Map<string, MusicianState>,
@@ -379,66 +381,42 @@ function rebalance(
   weights: AssignmentWeights,
   defaultMax: number,
 ): void {
-  const groups = new Set<string>();
-  for (const part of partById.values()) {
-    for (const g of part.groupIds?.length ? part.groupIds : [ANY_GROUP]) groups.add(g);
-  }
-  const inGroup = (part: EnginePart, group: string): boolean =>
-    part.groupIds?.length ? part.groupIds.includes(group) : group === ANY_GROUP;
-  const members = new Map(
-    [...groups].map((g) => [
-      g,
-      [...states.values()]
-        .filter((s) => g === ANY_GROUP || (s.musician.groupIds ?? []).includes(g))
-        .sort((a, b) => a.musician.id.localeCompare(b.musician.id)),
-    ]),
-  );
+  const receivers = [...states.values()].sort((a, b) => a.musician.id.localeCompare(b.musician.id));
+  const loadChange = (state: MusicianState, part: EnginePart, step: 1 | -1): number =>
+    loadGroups(state, part).reduce((sum, g) => {
+      const load = state.loadByGroup.get(g) ?? 0;
+      return sum + (load + step) ** 2 - load ** 2;
+    }, 0);
 
-  const maxPasses = 20 * Math.max(groups.size, 1);
+  const maxPasses = 1000;
   for (let pass = 0; pass < maxPasses; pass += 1) {
-    let moved = false;
-    for (const group of [...groups].sort()) {
-      const pool = members.get(group) ?? [];
-      const loadOf = (s: MusicianState): number => s.loadByGroup.get(group) ?? 0;
-      if (pool.length === 0) continue;
-      const loads = pool.map(loadOf);
-      const min = Math.min(...loads);
-      const max = Math.max(...loads);
-      if (max - min <= 1) continue;
-
-      const overloaded = pool.filter((s) => loadOf(s) === max);
-      const underloaded = pool.filter((s) => loadOf(s) === min);
-      for (const donor of overloaded) {
-        for (const receiver of underloaded) {
-          const movable = assignments.filter(
-            (a) => !a.locked && a.musicianId === donor.musician.id,
-          );
-          for (const assignment of movable) {
-            const part = partById.get(assignment.partId);
-            if (!part || !inGroup(part, group)) continue;
-            if (!isEligible(receiver, part, defaultMax)) continue;
-
-            const before = scoreCandidate(donor, part, weights);
-            const after = scoreCandidate(receiver, part, weights);
-            // The receiver is strictly less loaded, so accept any move whose
-            // score loss is smaller than the load penalty it removes.
-            if (after + weights.load < before) continue;
-
-            assignment.musicianId = receiver.musician.id;
-            releasePart(donor, part);
-            holdPart(receiver, part);
-            recomputeInstruments(donor, assignments, partById);
-            recomputeInstruments(receiver, assignments, partById);
-            moved = true;
-            break;
-          }
-          if (moved) break;
-        }
-        if (moved) break;
+    let best: { assignment: EngineAssignment; receiver: MusicianState; gain: number } | null = null;
+    for (const assignment of assignments) {
+      if (assignment.locked) continue;
+      const donor = states.get(assignment.musicianId);
+      const part = partById.get(assignment.partId);
+      if (!donor || !part) continue;
+      const released = loadChange(donor, part, -1);
+      const before = scoreCandidate(donor, part, weights);
+      for (const receiver of receivers) {
+        if (receiver === donor || !isEligible(receiver, part, defaultMax)) continue;
+        const gain = -(released + loadChange(receiver, part, 1));
+        if (gain <= 0 || (best && gain <= best.gain)) continue;
+        // Accept any move whose score loss is smaller than the load penalty it removes.
+        if (scoreCandidate(receiver, part, weights) + weights.load < before) continue;
+        best = { assignment, receiver, gain };
       }
-      if (moved) break;
     }
-    if (!moved) return;
+    if (!best) return;
+
+    const { assignment, receiver } = best;
+    const donor = states.get(assignment.musicianId)!;
+    const part = partById.get(assignment.partId)!;
+    assignment.musicianId = receiver.musician.id;
+    releasePart(donor, part);
+    holdPart(receiver, part);
+    recomputeInstruments(donor, assignments, partById);
+    recomputeInstruments(receiver, assignments, partById);
   }
 }
 

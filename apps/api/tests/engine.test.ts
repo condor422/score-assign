@@ -238,6 +238,36 @@ describe('runAssignment', () => {
       expect(result.assignments).toHaveLength(1);
     });
 
+    it('keeps every group even when combined and single-group parts mix', () => {
+      const musicians = [
+        musician('both', [FLUTE], { groupIds: [MON, WED] }),
+        musician('mon', [FLUTE], { groupIds: [MON] }),
+        musician('wed1', [FLUTE], { groupIds: [WED] }),
+        musician('wed2', [FLUTE], { groupIds: [WED] }),
+      ];
+      const parts = [
+        ...[1, 2, 3].map((n) => groupPart(`c${n}`, 'combined', [MON, WED], n)),
+        ...[1, 2, 3].map((n) => groupPart(`m${n}`, 'monSong', [MON], n)),
+        ...[1, 2].map((n) => groupPart(`w${n}`, 'wedSong', [WED], n)),
+      ].map((p) => ({ ...p, eligibleMusicianIds: only(musicians, p.groupIds!) }));
+
+      const result = runAssignment(musicians, parts);
+      const groupOf = (partId: string): string[] =>
+        parts.find((p) => p.id === partId)!.groupIds!;
+      for (const group of [MON, WED]) {
+        const loads = musicians
+          .filter((m) => m.groupIds!.includes(group))
+          .map(
+            (m) =>
+              result.assignments.filter(
+                (a) => a.musicianId === m.id && groupOf(a.partId).includes(group),
+              ).length,
+          );
+        expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(1);
+      }
+      expect(result.stats.partsUnfilled).toBe(0);
+    });
+
     it('does not report musicians outside every group in the program', () => {
       const musicians = [
         musician('mon', [FLUTE], { groupIds: [MON] }),
