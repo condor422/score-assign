@@ -152,6 +152,10 @@ export function PublicIntakePage(): JSX.Element {
         <div className="card max-w-md text-center">
           <h1 className="text-lg font-semibold">You are registered</h1>
           <p className="mt-2 text-sm text-slate-600">{done}</p>
+          <p className="hint mt-3">
+            Already registered with this email? We have emailed you a link. Your changes take effect
+            once you open it.
+          </p>
         </div>
       </div>
     );

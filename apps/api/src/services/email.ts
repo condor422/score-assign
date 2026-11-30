@@ -38,6 +38,24 @@ export function magicLinkEmail(params: {
   };
 }
 
+export function registrationUpdateEmail(params: {
+  to: string;
+  musicianName: string;
+  tenantName: string;
+  tenantSlug: string;
+  token: string;
+}): EmailMessage {
+  const url = `https://${params.tenantSlug}.${config.APP_ROOT_DOMAIN}/confirm-registration?token=${params.token}`;
+  return {
+    to: params.to,
+    subject: `Confirm your registration changes for ${params.tenantName}`,
+    text:
+      `Hi ${params.musicianName},\n\nSomeone registered again with this email address. ` +
+      `Open this link to apply the new answers to your record (valid for 24 hours):\n\n${url}\n\n` +
+      'If this was not you, ignore this email and nothing will change.\n',
+  };
+}
+
 export function assignmentNoticeEmail(params: {
   to: string;
   musicianName: string;

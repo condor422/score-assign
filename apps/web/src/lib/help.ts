@@ -151,7 +151,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
   },
   form: {
     title: 'Intake form',
-    summary: 'The registration form musicians fill in. Answers create or update their musician record.',
+    summary: 'The registration form musicians fill in. Answers create a musician record. A repeat registration only changes that record after the musician confirms it from their email.',
     sections: [
       {
         heading: 'Opening the form',
@@ -247,7 +247,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'After you submit',
         body: [
-          'Registering again with the same email updates your answers. The director will email you a link to your parts once they are assigned.',
+          'The director will email you a link to your parts once they are assigned.',
+          'Registering again with the same email does not change anything straight away. We email that address a confirmation link, and your new answers are saved only when you open it, so nobody else can change your details.',
         ],
       },
     ],

@@ -29,6 +29,14 @@ async function signup(slug: string, name: string): Promise<Session> {
   return { accessToken: response.body.accessToken, slug };
 }
 
+async function signIn(slug: string): Promise<Session> {
+  const response = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: `owner@${slug}.example.org`, password: 'SuperSecret123', tenantSlug: slug })
+    .expect(200);
+  return { accessToken: response.body.accessToken, slug };
+}
+
 const auth = (session: Session) => ({ Authorization: `Bearer ${session.accessToken}` });
 
 beforeAll(async () => {
@@ -228,6 +236,92 @@ describe('public intake', () => {
       .expect(200);
     // The verbatim answers are kept alongside the derived projection.
     expect(responses.body[0].answers.member_status).toBe('yes');
+  });
+
+  it('applies a repeat registration only after the musician confirms by email', async () => {
+    const publicForm = await request(app)
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'intake-co')
+      .expect(200);
+    const flute = publicForm.body.instruments.find((i: { name: string }) => i.name === 'C Flute');
+    const resubmit = (name: string) =>
+      request(app)
+        .post('/api/v1/public/forms/registration/responses')
+        .set('x-tenant-slug', 'intake-co')
+        .send({
+          answers: {
+            name,
+            email: 'ranked@example.org',
+            phone: '602-555-0123',
+            member_status: 'yes',
+            rehearsal_attendance: 'yes',
+            instruments: [flute.id],
+            doubling: 'yes',
+            experience: 'advanced',
+            difficulty: 'challenging',
+          },
+        });
+
+    const fresh = await request(app)
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'intake-co')
+      .send({
+        answers: {
+          name: 'Someone New',
+          email: 'new@example.org',
+          phone: '602-555-0123',
+          member_status: 'yes',
+          rehearsal_attendance: 'yes',
+          instruments: [flute.id],
+          doubling: 'yes',
+          experience: 'advanced',
+          difficulty: 'challenging',
+        },
+      })
+      .expect(201);
+    const impostor = await resubmit('Impostor').expect(201);
+    // The same reply either way, so the form cannot reveal who is registered.
+    expect(impostor.body).toEqual(fresh.body);
+
+    const session = await signIn('intake-co');
+    const named = async () =>
+      (await request(app).get('/api/v1/musicians').set(auth(session)).expect(200)).body.find(
+        (m: { email: string }) => m.email === 'ranked@example.org',
+      );
+    expect((await named()).name).toBe('Ranked Player');
+    expect((await named()).instruments).toHaveLength(2);
+
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'intake-co' });
+    const db = getTenantModels(tenant!.dbName);
+    const pending = await db.IntakeResponse.findOne({ status: 'pending' });
+    expect(pending?.confirmTokenHash).toBeTruthy();
+    const { token, hash } = createOpaqueToken();
+    pending!.confirmTokenHash = hash;
+    await pending!.save();
+
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token: 'not-the-right-token' })
+      .expect(401);
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(200);
+    expect((await named()).name).toBe('Impostor');
+    expect((await named()).instruments).toEqual([{ instrumentId: flute.id, rank: 1 }]);
+
+    // Each link works once.
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(401);
   });
 
   it('rejects a submission missing a required answer', async () => {

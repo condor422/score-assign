@@ -1,14 +1,46 @@
 import { Router, type Request } from 'express';
 import rateLimit from 'express-rate-limit';
 import { Types } from 'mongoose';
-import { intakeSubmissionSchema } from '@score-assign/shared';
+import { intakeSubmissionSchema, musicianTokenSchema } from '@score-assign/shared';
 import { resolvePublicTenant, tenantContext } from '../middleware/context.js';
-import { asyncRoute, badRequest, forbidden, notFound } from '../middleware/errors.js';
+import { asyncRoute, forbidden, notFound, unauthorized } from '../middleware/errors.js';
 import { assertCapacity } from '../middleware/entitlements.js';
+import { emailProvider, registrationUpdateEmail } from '../services/email.js';
 import { validateAndNormalize } from '../services/intakeNormalizer.js';
+import { createOpaqueToken, hashToken } from '../services/tokens.js';
+import type { IntakeResponseDoc, TenantModels } from '../models/tenant.js';
 
 /** Public endpoint: unauthenticated and internet-facing, so tightly limited. */
 const submitLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20 });
+const confirmLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20 });
+
+const CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Copies a submission's answers onto the musician it belongs to. */
+async function applyToMusician(
+  db: TenantModels,
+  musicianId: Types.ObjectId,
+  response: Pick<IntakeResponseDoc, '_id' | 'normalized'>,
+) {
+  const normalized = response.normalized;
+  return db.Musician.findOneAndUpdate(
+    { _id: musicianId },
+    {
+      $set: {
+        name: normalized.name,
+        phone: normalized.phone,
+        instruments: normalized.instruments,
+        willingToDouble: normalized.willingToDouble,
+        experienceLevel: normalized.experienceLevel,
+        difficultyPreference: normalized.difficultyPreference,
+        active: true,
+        ...(normalized.groupIds ? { groupIds: normalized.groupIds } : {}),
+      },
+      $addToSet: { sourceResponseIds: response._id },
+    },
+    { new: true },
+  );
+}
 
 export const publicIntakeRouter = Router();
 
@@ -74,6 +106,39 @@ publicIntakeRouter.post(
       await assertCapacity(tenant, db, 'musicians');
     }
 
+    const message =
+      form.confirmationMessage ?? 'Thanks for registering. Your parts will be emailed to you.';
+
+    // Anyone can submit this form, so answers for an email that is already
+    // registered only take effect once its owner confirms from their inbox.
+    // The reply is identical either way, so it does not reveal who is registered.
+    if (existingMusician) {
+      const { token, hash } = createOpaqueToken();
+      await db.IntakeResponse.create({
+        formId: form._id,
+        submittedAt: new Date(),
+        ip: req.ip ?? null,
+        userAgent: req.get('user-agent') ?? null,
+        answers: body.answers,
+        normalized: { ...normalized, groupIds },
+        musicianId: existingMusician._id,
+        status: 'pending',
+        confirmTokenHash: hash,
+        confirmExpiresAt: new Date(Date.now() + CONFIRM_TTL_MS),
+      });
+      await emailProvider().send(
+        registrationUpdateEmail({
+          to: existingMusician.email,
+          musicianName: existingMusician.name,
+          tenantName: tenant.name,
+          tenantSlug: tenant.slug,
+          token,
+        }),
+      );
+      res.status(201).json({ ok: true, message });
+      return;
+    }
+
     // The raw submission is preserved as its own immutable document; the
     // musician record is the deduplicated projection the engine consumes.
     const response = await db.IntakeResponse.create({
@@ -86,37 +151,17 @@ publicIntakeRouter.post(
       status: 'new',
     });
 
-    const musician = existingMusician
-      ? await db.Musician.findOneAndUpdate(
-          { _id: existingMusician._id },
-          {
-            $set: {
-              name: normalized.name,
-              phone: normalized.phone,
-              instruments: normalized.instruments,
-              willingToDouble: normalized.willingToDouble,
-              experienceLevel: normalized.experienceLevel,
-              difficultyPreference: normalized.difficultyPreference,
-              active: true,
-              ...(groupIds ? { groupIds } : {}),
-            },
-            $addToSet: { sourceResponseIds: response._id },
-          },
-          { new: true },
-        )
-      : await db.Musician.create({
-          name: normalized.name,
-          email: normalized.email,
-          phone: normalized.phone,
-          instruments: normalized.instruments,
-          willingToDouble: normalized.willingToDouble,
-          experienceLevel: normalized.experienceLevel,
-          difficultyPreference: normalized.difficultyPreference,
-          groupIds: groupIds ?? [],
-          sourceResponseIds: [response._id],
-        });
-
-    if (!musician) throw badRequest('Could not record this registration');
+    const musician = await db.Musician.create({
+      name: normalized.name,
+      email: normalized.email,
+      phone: normalized.phone,
+      instruments: normalized.instruments,
+      willingToDouble: normalized.willingToDouble,
+      experienceLevel: normalized.experienceLevel,
+      difficultyPreference: normalized.difficultyPreference,
+      groupIds: groupIds ?? [],
+      sourceResponseIds: [response._id],
+    });
 
     response.musicianId = musician._id;
     response.status = 'linked';
@@ -124,9 +169,32 @@ publicIntakeRouter.post(
 
     res.status(201).json({
       ok: true,
-      responseId: String(response._id),
-      message:
-        form.confirmationMessage ?? 'Thanks for registering. Your parts will be emailed to you.',
+      message,
     });
+  }),
+);
+
+/** Applies a pending update once the musician opens the link we emailed them. */
+publicIntakeRouter.post(
+  '/registration/confirm',
+  confirmLimiter,
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { token } = musicianTokenSchema.parse(req.body);
+    // Claiming the token atomically makes the link single-use.
+    const response = await db.IntakeResponse.findOneAndUpdate(
+      {
+        confirmTokenHash: hashToken(token),
+        status: 'pending',
+        confirmExpiresAt: { $gt: new Date() },
+      },
+      { $set: { status: 'linked', confirmTokenHash: null, confirmExpiresAt: null } },
+      { new: true },
+    );
+    if (!response?.musicianId) throw unauthorized('That confirmation link is no longer valid');
+
+    const musician = await applyToMusician(db, response.musicianId, response);
+    if (!musician) throw notFound('That musician is no longer registered');
+    res.json({ ok: true, name: musician.name });
   }),
 );
