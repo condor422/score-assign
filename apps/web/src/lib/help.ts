@@ -130,6 +130,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'Nothing is assigned until you press "Assign parts now". It fills every part in the selected program from the musicians in each song\u2019s groups.',
           'It spreads parts evenly, fills instruments with the fewest capable players first, and respects each musician\u2019s instrument order, doubling choice and limits.',
+          'Workload is balanced separately in each group. A musician in both the Monday and Wednesday groups gets a fair share of Monday parts and a fair share of Wednesday parts, and their max-parts limit applies to each group. A song shared by several groups is filled once from all their members.',
           'Running it again keeps locked assignments and redoes the rest.',
         ],
       },
@@ -265,6 +266,13 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Accept or decline',
         body: [
           'Each card shows the instrument, part and song. Press Accept if you will play it, or Decline if you cannot, so the director can find someone else.',
+        ],
+      },
+      {
+        heading: 'Groups',
+        body: [
+          'The list starts with the parts for your own groups. Use the group chips to show one or more groups, or "All groups" to see everything.',
+          'If you play in two groups, such as Monday and Wednesday, you get parts for each group separately.',
         ],
       },
     ],

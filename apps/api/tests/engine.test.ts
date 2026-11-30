@@ -184,6 +184,75 @@ describe('runAssignment', () => {
 
     expect(result.assignments[0]?.musicianId).toBe('m2');
   });
+
+  describe('with groups', () => {
+    const MON = 'monday';
+    const WED = 'wednesday';
+    const groupPart = (id: string, songId: string, groups: string[], n: number): EnginePart =>
+      part(id, FLUTE, n, { songId, groupIds: groups });
+    const only = (members: EngineMusician[], groups: string[]): Set<string> =>
+      new Set(members.filter((m) => m.groupIds?.some((g) => groups.includes(g))).map((m) => m.id));
+
+    it('gives a musician in two groups a full share in each group', () => {
+      const musicians = [
+        musician('both', [FLUTE], { groupIds: [MON, WED] }),
+        musician('mon', [FLUTE], { groupIds: [MON] }),
+        musician('wed', [FLUTE], { groupIds: [WED] }),
+      ];
+      const parts = [
+        ...[1, 2, 3, 4].map((n) => groupPart(`m${n}`, 'monSong', [MON], n)),
+        ...[1, 2, 3, 4].map((n) => groupPart(`w${n}`, 'wedSong', [WED], n)),
+      ].map((p) => ({ ...p, eligibleMusicianIds: only(musicians, p.groupIds!) }));
+
+      const result = runAssignment(musicians, parts);
+      const held = (id: string, prefix: string): number =>
+        result.assignments.filter((a) => a.musicianId === id && a.partId.startsWith(prefix)).length;
+
+      expect(held('both', 'm')).toBe(2);
+      expect(held('both', 'w')).toBe(2);
+      expect(held('mon', 'm')).toBe(2);
+      expect(held('wed', 'w')).toBe(2);
+    });
+
+    it('applies the assignment cap separately in each group', () => {
+      const musicians = [musician('both', [FLUTE], { groupIds: [MON, WED], maxAssignments: 1 })];
+      const parts = [groupPart('m1', 'monSong', [MON], 1), groupPart('w1', 'wedSong', [WED], 1)];
+
+      const result = runAssignment(musicians, parts);
+
+      expect(result.assignments).toHaveLength(2);
+    });
+
+    it('fills a combined song once from both groups', () => {
+      const musicians = [
+        musician('mon', [FLUTE], { groupIds: [MON] }),
+        musician('wed', [FLUTE], { groupIds: [WED] }),
+      ];
+      const parts = [groupPart('c1', 'combined', [MON, WED], 1)].map((p) => ({
+        ...p,
+        eligibleMusicianIds: only(musicians, [MON, WED]),
+      }));
+
+      const result = runAssignment(musicians, parts);
+
+      expect(result.assignments).toHaveLength(1);
+    });
+
+    it('does not report musicians outside every group in the program', () => {
+      const musicians = [
+        musician('mon', [FLUTE], { groupIds: [MON] }),
+        musician('other', [FLUTE], { groupIds: ['chamber'] }),
+      ];
+      const parts = [groupPart('m1', 'monSong', [MON], 1)].map((p) => ({
+        ...p,
+        eligibleMusicianIds: only(musicians, [MON]),
+      }));
+
+      const result = runAssignment(musicians, parts);
+
+      expect(result.warnings.some((w) => w.musicianId === 'other')).toBe(false);
+    });
+  });
 });
 
 describe('validateManualMove', () => {

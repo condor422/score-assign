@@ -10,6 +10,7 @@ import {
 import { requireMusician, resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound, unauthorized } from '../middleware/errors.js';
 import { emailProvider, magicLinkEmail } from '../services/email.js';
+import { songGroupIds } from '../services/groups.js';
 import { createOpaqueToken, hashToken, signMusicianToken } from '../services/tokens.js';
 
 const linkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 });
@@ -88,34 +89,59 @@ musicianPortalRouter.get(
     if (!musician) throw notFound('Musician not found');
 
     const assignments = await db.Assignment.find({ musicianId }).lean();
-    const [parts, songs, instruments, seasons] = await Promise.all([
+    const [parts, songs, instruments, seasons, groups] = await Promise.all([
       db.Part.find({ _id: { $in: assignments.map((a) => a.partId) } }).lean(),
       db.Song.find({}).lean(),
       db.Instrument.find({}).lean(),
       db.Season.find({}).lean(),
+      db.Group.find({}).sort({ name: 1 }).lean(),
     ]);
     const partById = new Map(parts.map((p) => [String(p._id), p]));
     const songById = new Map(songs.map((s) => [String(s._id), s]));
     const instrumentById = new Map(instruments.map((i) => [String(i._id), i]));
     const seasonById = new Map(seasons.map((s) => [String(s._id), s]));
+    const myGroupIds = (musician.groupIds ?? []).map(String);
+
+    // The groups a part is played for: the song's groups this musician is in,
+    // or all of the song's groups if they were placed from outside them.
+    const groupsFor = (songId: string, seasonId: string): string[] => {
+      const song = songById.get(songId);
+      const season = seasonById.get(seasonId);
+      if (!song || !season) return [];
+      const playing = songGroupIds(song, season);
+      const mine = playing.filter((g) => myGroupIds.includes(g));
+      return mine.length > 0 ? mine : playing;
+    };
+
+    const rows = assignments
+      .map((a) => {
+        const part = partById.get(String(a.partId));
+        if (!part) return null;
+        return {
+          id: String(a._id),
+          seasonName: seasonById.get(String(a.seasonId))?.name ?? null,
+          songTitle: songById.get(String(part.songId))?.title ?? 'Unknown song',
+          instrumentName: instrumentById.get(String(part.instrumentId))?.name ?? 'Unknown',
+          partLabel: ordinalPartLabel(part.partNumber),
+          confirmation: a.confirmation.status,
+          groupIds: groupsFor(String(part.songId), String(a.seasonId)),
+        };
+      })
+      .filter((a): a is NonNullable<typeof a> => a !== null);
+    const shown = new Set([...myGroupIds, ...rows.flatMap((r) => r.groupIds)]);
 
     res.json({
       tenant: { name: tenant.name, slug: tenant.slug },
-      musician: { id: String(musician._id), name: musician.name, email: musician.email },
-      assignments: assignments
-        .map((a) => {
-          const part = partById.get(String(a.partId));
-          if (!part) return null;
-          return {
-            id: String(a._id),
-            seasonName: seasonById.get(String(a.seasonId))?.name ?? null,
-            songTitle: songById.get(String(part.songId))?.title ?? 'Unknown song',
-            instrumentName: instrumentById.get(String(part.instrumentId))?.name ?? 'Unknown',
-            partLabel: ordinalPartLabel(part.partNumber),
-            confirmation: a.confirmation.status,
-          };
-        })
-        .filter((a): a is NonNullable<typeof a> => a !== null),
+      musician: {
+        id: String(musician._id),
+        name: musician.name,
+        email: musician.email,
+        groupIds: myGroupIds,
+      },
+      groups: groups
+        .filter((g) => shown.has(String(g._id)))
+        .map((g) => ({ id: String(g._id), name: g.name })),
+      assignments: rows,
     });
   }),
 );
