@@ -1,5 +1,7 @@
 export interface SessionResponse {
   accessToken: string;
+  /** Sign-in time of this session, returned by `/auth/refresh`. */
+  sessionStartedAt?: string;
   user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'director' | 'viewer' };
   tenant: {
     id: string;

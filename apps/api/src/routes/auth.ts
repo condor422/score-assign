@@ -74,13 +74,17 @@ function sessionPayload(user: PlatformUserDoc, tenant: TenantDoc, claims: Access
   };
 }
 
-async function issueRefreshToken(userId: Types.ObjectId): Promise<string> {
+async function issueRefreshToken(
+  userId: Types.ObjectId,
+  sessionStartedAt: Date = new Date(),
+): Promise<string> {
   const { RefreshToken } = platformModels(getBaseConnection());
   const { token, hash } = createOpaqueToken();
   await RefreshToken.create({
     userId,
     tokenHash: hash,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    sessionStartedAt,
   });
   return token;
 }
@@ -201,10 +205,11 @@ authRouter.post(
       : undefined;
     if (!tenant || !membership) throw unauthorized('No access to this workspace');
 
-    const refresh = await issueRefreshToken(user._id);
+    const sessionStartedAt = record.sessionStartedAt ?? record.createdAt;
+    const refresh = await issueRefreshToken(user._id, sessionStartedAt);
     setRefreshCookie(res, refresh);
-    res.json(
-      sessionPayload(user, tenant, {
+    res.json({
+      ...sessionPayload(user, tenant, {
         sub: String(user._id),
         email: user.email,
         tenantId: String(tenant._id),
@@ -212,7 +217,8 @@ authRouter.post(
         role: membership.role,
         isPlatformAdmin: user.isPlatformAdmin,
       }),
-    );
+      sessionStartedAt: sessionStartedAt.toISOString(),
+    });
   }),
 );
 

@@ -948,6 +948,14 @@ describe('idle sessions', () => {
       .set('x-tenant-slug', 'idle-co')
       .expect(200);
     expect(lifetime(refreshed.body.accessToken)).toBe(21 * 60);
+    const startedAt = Date.parse(refreshed.body.sessionStartedAt);
+    expect(Date.now() - startedAt).toBeLessThan(60_000);
+    const again = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', refreshed.get('Set-Cookie')!.find((c) => c.startsWith('sa_refresh='))!.split(';')[0]!)
+      .set('x-tenant-slug', 'idle-co')
+      .expect(200);
+    expect(again.body.sessionStartedAt).toBe(refreshed.body.sessionStartedAt);
 
     const session = { accessToken: refreshed.body.accessToken, slug: 'idle-co' };
     const instruments = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);

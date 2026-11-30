@@ -105,6 +105,8 @@ export interface RefreshTokenDoc {
   tokenHash: string;
   expiresAt: Date;
   revokedAt: Date | null;
+  /** When the user signed in; carried over on each rotation. */
+  sessionStartedAt: Date | null;
   createdAt: Date;
 }
 
@@ -114,6 +116,7 @@ const refreshTokenSchema = new Schema<RefreshTokenDoc>(
     tokenHash: { type: String, required: true, index: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
+    sessionStartedAt: { type: Date, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
