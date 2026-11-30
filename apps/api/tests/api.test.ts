@@ -300,6 +300,86 @@ describe('groups', () => {
     expect(stale.body.groupIds).toEqual([chamber]);
   });
 
+  it('balances workload per group and shows musicians their own groups first', async () => {
+    const session = await signup('pergroup-co', 'Per Group Co');
+    const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const instruments = await api('get', '/instruments').expect(200);
+    const flute = instruments.body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const monday = (await api('post', '/groups').send({ name: 'Monday' }).expect(201)).body.id;
+    const wednesday = (await api('post', '/groups').send({ name: 'Wednesday' }).expect(201)).body.id;
+    const seasonId = (
+      await api('post', '/seasons').send({ name: 'Spring', groupIds: [monday, wednesday] }).expect(201)
+    ).body.id;
+    const songIds: Record<string, string> = {};
+    for (const [title, groupIds] of [
+      ['Monday Piece', [monday]],
+      ['Wednesday Piece', [wednesday]],
+    ] as const) {
+      songIds[title] = (
+        await api('post', `/seasons/${seasonId}/songs`).send({ title, groupIds }).expect(201)
+      ).body.id;
+      await api('post', `/seasons/${seasonId}/parts/bulk`)
+        .send({ songId: songIds[title], instrumentId: flute, count: 2, minPlayers: 1, maxPlayers: 1 })
+        .expect(201);
+    }
+    const ids: Record<string, string> = {};
+    for (const [name, groupIds] of [
+      ['Both', [monday, wednesday]],
+      ['Mona', [monday]],
+      ['Wes', [wednesday]],
+    ] as const) {
+      ids[name] = (
+        await api('post', '/musicians')
+          .send({
+            name,
+            email: `${name.toLowerCase()}@pergroup-co.example.org`,
+            instruments: [{ instrumentId: flute, rank: 1 }],
+            groupIds,
+          })
+          .expect(201)
+      ).body.id;
+    }
+
+    await api('post', `/seasons/${seasonId}/runs`).send({}).expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const held = (musicianId: string, songId: string) =>
+      board.body.parts
+        .filter((p: { songId: string }) => p.songId === songId)
+        .flatMap((p: { assignments: { musicianId: string }[] }) => p.assignments)
+        .filter((a: { musicianId: string }) => a.musicianId === musicianId).length;
+    // Two parts per group and two members per group: one each, so "Both" plays twice.
+    expect(held(ids.Both!, songIds['Monday Piece']!)).toBe(1);
+    expect(held(ids.Both!, songIds['Wednesday Piece']!)).toBe(1);
+    expect(held(ids.Mona!, songIds['Monday Piece']!)).toBe(1);
+    expect(held(ids.Wes!, songIds['Wednesday Piece']!)).toBe(1);
+
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'pergroup-co' });
+    const db = getTenantModels(tenant!.dbName);
+    const { token, hash } = createOpaqueToken();
+    await db.MusicianLoginToken.create({
+      musicianId: ids.Mona,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const verified = await request(app)
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'pergroup-co')
+      .send({ token })
+      .expect(200);
+    const myParts = await request(app)
+      .get('/api/v1/musician/my-parts')
+      .set('Authorization', `Bearer ${verified.body.accessToken}`)
+      .expect(200);
+    expect(myParts.body.musician.groupIds).toEqual([monday]);
+    expect(myParts.body.groups).toEqual([{ id: monday, name: 'Monday' }]);
+    expect(myParts.body.assignments.map((a: { groupIds: string[] }) => a.groupIds)).toEqual([[monday]]);
+  });
+
   it('records groups from an intake form question', async () => {
     const session = await signup('group-intake', 'Group Intake');
     const monday = (

@@ -17,8 +17,10 @@ export interface EngineMusician {
   willingToDouble: boolean | null;
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
-  /** Optional hard cap on total parts for this musician. */
+  /** Optional hard cap on parts for this musician, counted per group. */
   maxAssignments?: number;
+  /** Groups the musician plays in. */
+  groupIds?: string[];
 }
 
 export interface EnginePart {
@@ -35,6 +37,11 @@ export interface EnginePart {
   order: number;
   /** Musicians in the groups playing this song; absent means anyone may play. */
   eligibleMusicianIds?: ReadonlySet<string>;
+  /**
+   * Groups playing this song. Workload is balanced, and capped, separately for
+   * each group, so a musician in two groups carries a full share in each.
+   */
+  groupIds?: string[];
 }
 
 export interface EngineAssignment {
@@ -113,6 +120,41 @@ export interface MusicianState {
   rankByInstrument: Map<string, number>;
   assignedPartIds: Set<string>;
   instrumentsPlayed: Set<string>;
+  /** Parts held per workload group (see `loadGroups`). */
+  loadByGroup: Map<string, number>;
+}
+
+/** Workload bucket for parts of songs whose program does not use groups. */
+const ANY_GROUP = '*';
+
+/**
+ * The groups a part counts toward for a musician: the song's groups the
+ * musician belongs to. A part in a combined song counts in each of them.
+ */
+function loadGroups(state: MusicianState, part: EnginePart): string[] {
+  if (!part.groupIds || part.groupIds.length === 0) return [ANY_GROUP];
+  const mine = new Set(state.musician.groupIds ?? []);
+  const shared = part.groupIds.filter((g) => mine.has(g));
+  return shared.length > 0 ? shared : [ANY_GROUP];
+}
+
+/** The musician's busiest workload among the groups this part counts toward. */
+export function groupLoad(state: MusicianState, part: EnginePart): number {
+  return Math.max(...loadGroups(state, part).map((g) => state.loadByGroup.get(g) ?? 0));
+}
+
+function holdPart(state: MusicianState, part: EnginePart): void {
+  state.assignedPartIds.add(part.id);
+  for (const g of loadGroups(state, part)) {
+    state.loadByGroup.set(g, (state.loadByGroup.get(g) ?? 0) + 1);
+  }
+}
+
+function releasePart(state: MusicianState, part: EnginePart): void {
+  state.assignedPartIds.delete(part.id);
+  for (const g of loadGroups(state, part)) {
+    state.loadByGroup.set(g, (state.loadByGroup.get(g) ?? 1) - 1);
+  }
 }
 
 function buildState(musicians: EngineMusician[]): Map<string, MusicianState> {
@@ -123,6 +165,7 @@ function buildState(musicians: EngineMusician[]): Map<string, MusicianState> {
       rankByInstrument: new Map(musician.preferences.map((p) => [p.instrumentId, p.rank])),
       assignedPartIds: new Set(),
       instrumentsPlayed: new Set(),
+      loadByGroup: new Map(),
     });
   }
   return states;
@@ -140,7 +183,7 @@ function isEligible(state: MusicianState, part: EnginePart, defaultMax: number):
   if (!state.rankByInstrument.has(part.instrumentId)) return false;
   if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) return false;
   if (state.assignedPartIds.has(part.id)) return false;
-  if (state.assignedPartIds.size >= maxAssignmentsFor(state, defaultMax)) return false;
+  if (groupLoad(state, part) >= maxAssignmentsFor(state, defaultMax)) return false;
   const wouldBeNewInstrument = !state.instrumentsPlayed.has(part.instrumentId);
   if (
     wouldBeNewInstrument &&
@@ -176,7 +219,7 @@ export function scoreCandidate(
     score += headroom >= 0 ? weights.experienceFit : headroom * weights.experienceFit;
   }
 
-  score -= state.assignedPartIds.size * weights.load;
+  score -= groupLoad(state, part) * weights.load;
 
   if (state.instrumentsPlayed.size > 0 && !state.instrumentsPlayed.has(part.instrumentId)) {
     score -= weights.secondInstrument;
@@ -215,7 +258,7 @@ export function runAssignment(
     const part = partById.get(locked.partId);
     if (!state || !part) continue;
     assignments.push(locked);
-    state.assignedPartIds.add(part.id);
+    holdPart(state, part);
     state.instrumentsPlayed.add(locked.instrumentId);
     partLoad.set(part.id, (partLoad.get(part.id) ?? 0) + 1);
   }
@@ -265,7 +308,7 @@ export function runAssignment(
           instrumentId: part.instrumentId,
           locked: false,
         });
-        best.assignedPartIds.add(part.id);
+        holdPart(best, part);
         best.instrumentsPlayed.add(part.instrumentId);
         partLoad.set(part.id, (partLoad.get(part.id) ?? 0) + 1);
       }
@@ -305,8 +348,13 @@ export function runAssignment(
     );
   }
 
+  const canPlayAny = (state: MusicianState): boolean =>
+    parts.some(
+      (p) => !p.eligibleMusicianIds || p.eligibleMusicianIds.has(state.musician.id),
+    );
   for (const state of states.values()) {
-    if (state.assignedPartIds.size === 0) {
+    // Musicians outside every group in this program are not expected to play.
+    if (state.assignedPartIds.size === 0 && canPlayAny(state)) {
       warnings.push({
         code: 'musician_unassigned',
         musicianId: state.musician.id,
@@ -319,9 +367,11 @@ export function runAssignment(
 }
 
 /**
- * Narrows the gap between the busiest and least busy musician by moving parts
- * from over-loaded to under-loaded players, but only when the move does not
- * reduce total score by more than the balance gain is worth.
+ * Evens out workload by moving parts between musicians. Each move must lower
+ * the sum of squared per-group loads, which narrows the spread inside every
+ * group at once (a combined part changes several groups together) and
+ * guarantees the passes end. A move must also not cost more score than the
+ * load penalty it removes.
  */
 function rebalance(
   states: Map<string, MusicianState>,
@@ -331,51 +381,42 @@ function rebalance(
   weights: AssignmentWeights,
   defaultMax: number,
 ): void {
-  const maxPasses = 20;
+  const receivers = [...states.values()].sort((a, b) => a.musician.id.localeCompare(b.musician.id));
+  const loadChange = (state: MusicianState, part: EnginePart, step: 1 | -1): number =>
+    loadGroups(state, part).reduce((sum, g) => {
+      const load = state.loadByGroup.get(g) ?? 0;
+      return sum + (load + step) ** 2 - load ** 2;
+    }, 0);
+
+  const maxPasses = 1000;
   for (let pass = 0; pass < maxPasses; pass += 1) {
-    const loads = [...states.values()].map((s) => s.assignedPartIds.size);
-    if (loads.length === 0) return;
-    const min = Math.min(...loads);
-    const max = Math.max(...loads);
-    if (max - min <= 1) return;
-
-    let moved = false;
-    const overloaded = [...states.values()]
-      .filter((s) => s.assignedPartIds.size === max)
-      .sort((a, b) => a.musician.id.localeCompare(b.musician.id));
-    const underloaded = [...states.values()]
-      .filter((s) => s.assignedPartIds.size === min)
-      .sort((a, b) => a.musician.id.localeCompare(b.musician.id));
-
-    for (const donor of overloaded) {
-      for (const receiver of underloaded) {
-        const movable = assignments.filter(
-          (a) => !a.locked && a.musicianId === donor.musician.id,
-        );
-        for (const assignment of movable) {
-          const part = partById.get(assignment.partId);
-          if (!part) continue;
-          if (!isEligible(receiver, part, defaultMax)) continue;
-
-          const before = scoreCandidate(donor, part, weights);
-          const after = scoreCandidate(receiver, part, weights);
-          // The receiver is strictly less loaded, so accept any move whose
-          // score loss is smaller than the load penalty it removes.
-          if (after + weights.load < before) continue;
-
-          assignment.musicianId = receiver.musician.id;
-          donor.assignedPartIds.delete(part.id);
-          receiver.assignedPartIds.add(part.id);
-          recomputeInstruments(donor, assignments, partById);
-          recomputeInstruments(receiver, assignments, partById);
-          moved = true;
-          break;
-        }
-        if (moved) break;
+    let best: { assignment: EngineAssignment; receiver: MusicianState; gain: number } | null = null;
+    for (const assignment of assignments) {
+      if (assignment.locked) continue;
+      const donor = states.get(assignment.musicianId);
+      const part = partById.get(assignment.partId);
+      if (!donor || !part) continue;
+      const released = loadChange(donor, part, -1);
+      const before = scoreCandidate(donor, part, weights);
+      for (const receiver of receivers) {
+        if (receiver === donor || !isEligible(receiver, part, defaultMax)) continue;
+        const gain = -(released + loadChange(receiver, part, 1));
+        if (gain <= 0 || (best && gain <= best.gain)) continue;
+        // Accept any move whose score loss is smaller than the load penalty it removes.
+        if (scoreCandidate(receiver, part, weights) + weights.load < before) continue;
+        best = { assignment, receiver, gain };
       }
-      if (moved) break;
     }
-    if (!moved) return;
+    if (!best) return;
+
+    const { assignment, receiver } = best;
+    const donor = states.get(assignment.musicianId)!;
+    const part = partById.get(assignment.partId)!;
+    assignment.musicianId = receiver.musician.id;
+    releasePart(donor, part);
+    holdPart(receiver, part);
+    recomputeInstruments(donor, assignments, partById);
+    recomputeInstruments(receiver, assignments, partById);
   }
 }
 

@@ -26,26 +26,33 @@ export function songGroupIds(
   return own.length > 0 ? own : (season.groupIds ?? []).map(String);
 }
 
-/**
- * Per song, the musicians allowed to play it. Songs whose program uses no
- * groups are absent, so every active musician stays eligible for them.
- */
-export async function eligibleMusiciansBySong(
+/** Per song in the program, the groups that play it (see `songGroupIds`). */
+export async function programSongGroups(
   db: TenantModels,
   seasonId: string,
-  musicians: { _id: Types.ObjectId; groupIds?: Types.ObjectId[] }[],
-): Promise<Map<string, Set<string>>> {
+): Promise<Map<string, string[]>> {
   const [season, songs] = await Promise.all([
     db.Season.findById(seasonId, { groupIds: 1 }).lean(),
     db.Song.find({ seasonId: new Types.ObjectId(seasonId) }, { groupIds: 1 }).lean(),
   ]);
+  if (!season) return new Map();
+  return new Map(songs.map((song) => [String(song._id), songGroupIds(song, season)]));
+}
+
+/**
+ * Per song, the musicians allowed to play it. Songs whose program uses no
+ * groups are absent, so every active musician stays eligible for them.
+ */
+export function eligibleMusiciansBySong(
+  groupsBySong: Map<string, string[]>,
+  musicians: { _id: Types.ObjectId; groupIds?: Types.ObjectId[] }[],
+): Map<string, Set<string>> {
   const result = new Map<string, Set<string>>();
-  if (!season) return result;
-  for (const song of songs) {
-    const groups = new Set(songGroupIds(song, season));
+  for (const [songId, groupIds] of groupsBySong) {
+    const groups = new Set(groupIds);
     if (groups.size === 0) continue;
     result.set(
-      String(song._id),
+      songId,
       new Set(
         musicians
           .filter((m) => (m.groupIds ?? []).some((g) => groups.has(String(g))))
