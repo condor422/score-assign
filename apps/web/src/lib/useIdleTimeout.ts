@@ -1,0 +1,79 @@
+import { useEffect, useRef } from 'react';
+import { SESSION_IDLE_MINUTES } from '@score-assign/shared';
+
+const IDLE_MS = SESSION_IDLE_MINUTES * 60 * 1000;
+/** Renewing the session on every keystroke would be wasteful; once a minute is enough. */
+const RENEW_EVERY_MS = 60 * 1000;
+const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
+
+/**
+ * Calls `onIdle` after SESSION_IDLE_MINUTES without user activity, and
+ * `onActive` (throttled) while the user is active so the server session is
+ * renewed. The last activity time is shared through localStorage, so a busy
+ * tab keeps the user's other tabs of the same app signed in too.
+ */
+export function useIdleTimeout(options: {
+  enabled: boolean;
+  storageKey: string;
+  onIdle(): void;
+  onActive(): void;
+}): void {
+  const { enabled, storageKey } = options;
+  const callbacks = useRef(options);
+  callbacks.current = options;
+
+  useEffect(() => {
+    if (!enabled) return;
+    let lastActivity = Date.now();
+    let lastRenew = Date.now();
+    let lastWrite = 0;
+
+    const write = (now: number): void => {
+      lastWrite = now;
+      try {
+        localStorage.setItem(storageKey, String(now));
+      } catch {
+        // Storage can be unavailable (private mode); this tab still times out on its own.
+      }
+    };
+    const sharedLastActivity = (): number => {
+      try {
+        return Math.max(lastActivity, Number(localStorage.getItem(storageKey)) || 0);
+      } catch {
+        return lastActivity;
+      }
+    };
+
+    const check = (): void => {
+      if (Date.now() - sharedLastActivity() >= IDLE_MS) callbacks.current.onIdle();
+    };
+    const onActivity = (): void => {
+      const now = Date.now();
+      // Activity that arrives after the deadline must not revive the session.
+      if (now - sharedLastActivity() >= IDLE_MS) return check();
+      lastActivity = now;
+      if (now - lastWrite > 5000) write(now);
+      if (now - lastRenew >= RENEW_EVERY_MS) {
+        lastRenew = now;
+        callbacks.current.onActive();
+      }
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') check();
+    };
+
+    write(lastActivity);
+    for (const name of ACTIVITY_EVENTS) {
+      window.addEventListener(name, onActivity, { passive: true, capture: true });
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(check, 15 * 1000);
+    return () => {
+      for (const name of ACTIVITY_EVENTS) {
+        window.removeEventListener(name, onActivity, { capture: true });
+      }
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [enabled, storageKey]);
+}

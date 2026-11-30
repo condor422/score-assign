@@ -11,8 +11,6 @@ const schema = z.object({
   TENANT_DB_PREFIX: z.string().min(1).default('sa_tenant_'),
   JWT_ACCESS_SECRET: z.string().min(16).default('dev-only-access-secret-change-me'),
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-only-refresh-secret-change-me'),
-  ACCESS_TOKEN_TTL: z.string().default('15m'),
-  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().default(30),
   APP_ROOT_DOMAIN: z.string().default('scoreassign.com'),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
   // Proxies in front of the API that append to X-Forwarded-For: 1 for Cloud Run

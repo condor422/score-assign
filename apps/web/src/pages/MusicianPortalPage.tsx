@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
+import { SESSION_IDLE_MINUTES } from '@score-assign/shared';
+import { useIdleTimeout } from '../lib/useIdleTimeout';
 import type { MyParts } from '../lib/types';
 
 /**
@@ -11,11 +13,12 @@ import type { MyParts } from '../lib/types';
  */
 export function MusicianPortalPage(): JSX.Element {
   const queryClient = useQueryClient();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
   // null until the musician changes it: then the view follows their own groups.
   const [groupFilter, setGroupFilter] = useState<string[] | null>(null);
 
@@ -25,15 +28,38 @@ export function MusicianPortalPage(): JSX.Element {
         method: 'POST',
         body: { token: linkToken },
       }),
-    onSuccess: (result) => setToken(result.accessToken),
+    onSuccess: (result) => {
+      setToken(result.accessToken);
+      setTimedOut(false);
+      // The link is single-use; drop it so signing out does not retry it.
+      setParams({}, { replace: true });
+    },
     onError: (caught) =>
       setError(caught instanceof ApiError ? caught.message : 'That link is no longer valid'),
   });
 
   const linkToken = params.get('token');
   useEffect(() => {
-    if (linkToken && !token && !verify.isPending && !verify.isError) verify.mutate(linkToken);
+    if (linkToken && !token && verify.isIdle) verify.mutate(linkToken);
   }, [linkToken, token, verify]);
+
+  const expire = useCallback(() => {
+    setToken(null);
+    setSent(false);
+    setTimedOut(true);
+    queryClient.removeQueries({ queryKey: ['my-parts'] });
+  }, [queryClient]);
+
+  useIdleTimeout({
+    enabled: Boolean(token),
+    storageKey: 'sa_musician_last_activity',
+    onIdle: expire,
+    onActive: () => {
+      api<{ accessToken: string }>('/musician/renew', { method: 'POST', token })
+        .then((result) => setToken(result.accessToken))
+        .catch(expire);
+    },
+  });
 
   const requestLink = useMutation({
     mutationFn: () => api('/musician-auth/request-link', { method: 'POST', body: { email } }),
@@ -41,7 +67,7 @@ export function MusicianPortalPage(): JSX.Element {
   });
 
   const parts = useQuery({
-    queryKey: ['my-parts', token],
+    queryKey: ['my-parts'],
     queryFn: () => api<MyParts>('/musician/my-parts', { token }),
     enabled: Boolean(token),
   });
@@ -50,9 +76,18 @@ export function MusicianPortalPage(): JSX.Element {
     mutationFn: (input: { assignmentId: string; accepted: boolean }) =>
       api('/musician/confirm', { method: 'POST', body: input, token }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['my-parts', token] });
+      void queryClient.invalidateQueries({ queryKey: ['my-parts'] });
     },
   });
+
+  const rejected = [parts.error, confirm.error].some(
+    (caught) => caught instanceof ApiError && caught.status === 401,
+  );
+  useEffect(() => {
+    if (!rejected) return;
+    expire();
+    confirm.reset();
+  }, [rejected, expire, confirm]);
 
   const data = parts.data;
   const shownGroups = groupFilter ?? data?.musician.groupIds ?? [];
@@ -69,6 +104,12 @@ export function MusicianPortalPage(): JSX.Element {
       <div className="grid min-h-screen place-items-center px-4">
         <div className="card w-full max-w-sm space-y-3">
           <h1 className="text-lg font-semibold">See your parts</h1>
+          {timedOut && !sent ? (
+            <p className="rounded bg-amber-50 p-2 text-sm text-amber-900" role="status">
+              You were signed out after {SESSION_IDLE_MINUTES} minutes without activity. Request a
+              new link to continue.
+            </p>
+          ) : null}
           {sent ? (
             <p className="text-sm text-slate-600">
               If that address is registered, a sign-in link is on its way. The link is good for 30 minutes.

@@ -162,6 +162,9 @@ export const checkoutSchema = z.object({
   discountCode: z.string().trim().toUpperCase().max(32).optional(),
 });
 
+/** Director and musician sessions end after this long without activity. */
+export const SESSION_IDLE_MINUTES = 20;
+
 export const musicianLoginRequestSchema = z.object({
   email: emailSchema,
 });

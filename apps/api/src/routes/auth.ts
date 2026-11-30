@@ -13,6 +13,7 @@ import { provisionTenant } from '../services/provisioning.js';
 import {
   createOpaqueToken,
   hashToken,
+  SESSION_TTL_MS,
   signAccessToken,
   type AccessTokenClaims,
 } from '../services/tokens.js';
@@ -37,7 +38,7 @@ function refreshCookieOptions() {
     // Shared by the root domain and every workspace subdomain, so signing up on
     // scoreassign.com carries the session over to <slug>.scoreassign.com.
     ...(config.isProduction ? { domain: config.APP_ROOT_DOMAIN } : {}),
-    maxAge: config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    maxAge: SESSION_TTL_MS,
   };
 }
 
@@ -79,7 +80,7 @@ async function issueRefreshToken(userId: Types.ObjectId): Promise<string> {
   await RefreshToken.create({
     userId,
     tokenHash: hash,
-    expiresAt: new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + SESSION_TTL_MS),
   });
   return token;
 }

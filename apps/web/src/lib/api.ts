@@ -13,6 +13,13 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+let onUnauthorized: (() => void) | null = null;
+
+/** Called when the stored session token is rejected, e.g. after it expired. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -81,6 +88,10 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
   const text = await response.text();
   const payload = text ? (JSON.parse(text) as unknown) : null;
+
+  if (response.status === 401 && options.token === undefined && accessToken && !path.startsWith('/auth/')) {
+    onUnauthorized?.();
+  }
 
   if (!response.ok) {
     const error = (payload as { error?: { code?: string; message?: string; details?: unknown } })
