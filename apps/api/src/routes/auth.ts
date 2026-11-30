@@ -179,7 +179,10 @@ authRouter.post(
 
     const { RefreshToken, PlatformUser, Tenant } = platformModels(getBaseConnection());
     const record = await RefreshToken.findOne({ tokenHash: hashToken(presented) });
-    if (!record || record.revokedAt || record.expiresAt <= new Date()) {
+    // Each renewal issues a new record, so its age is the time since the last
+    // activity. Checking it also ends 30-day tokens issued before this limit.
+    const idleSince = new Date(Date.now() - SESSION_TTL_MS);
+    if (!record || record.revokedAt || record.expiresAt <= new Date() || record.createdAt < idleSince) {
       throw unauthorized('Refresh token is no longer valid');
     }
 

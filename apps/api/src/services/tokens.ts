@@ -38,7 +38,10 @@ export function signAccessToken(claims: AccessTokenClaims): string {
 }
 
 export function verifyAccessToken(token: string): AccessTokenClaims {
-  return jwt.verify(token, config.JWT_ACCESS_SECRET, { issuer: 'score-assign' }) as AccessTokenClaims;
+  return jwt.verify(token, config.JWT_ACCESS_SECRET, {
+    issuer: 'score-assign',
+    maxAge: SESSION_TTL,
+  }) as AccessTokenClaims;
 }
 
 export function signMusicianToken(claims: MusicianTokenClaims): string {
@@ -46,8 +49,10 @@ export function signMusicianToken(claims: MusicianTokenClaims): string {
 }
 
 export function verifyMusicianToken(token: string): MusicianTokenClaims {
+  // maxAge also rejects longer-lived tokens issued before the idle timeout existed.
   const claims = jwt.verify(token, config.JWT_ACCESS_SECRET, {
     issuer: 'score-assign',
+    maxAge: SESSION_TTL,
   }) as MusicianTokenClaims;
   if (claims.scope !== 'musician') throw new Error('wrong token scope');
   return claims;
