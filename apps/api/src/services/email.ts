@@ -21,8 +21,60 @@ class LogEmailProvider implements EmailProvider {
   }
 }
 
+/** Sends through SendGrid's v3 Mail Send API. */
+export class SendGridEmailProvider implements EmailProvider {
+  readonly name = 'sendgrid';
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly from: { email: string; name: string },
+  ) {}
+
+  async send(message: EmailMessage): Promise<void> {
+    const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        personalizations: [{ to: [{ email: message.to }] }],
+        from: this.from,
+        subject: message.subject,
+        content: [{ type: 'text/plain', value: message.text }],
+        // Click tracking would route sign-in links through SendGrid's redirector.
+        tracking_settings: {
+          click_tracking: { enable: false, enable_text: false },
+          open_tracking: { enable: false },
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      // The body names the problem (bad key, unverified sender); never the message.
+      const detail = await res.text().catch(() => '');
+      throw new Error(`SendGrid rejected the message: ${res.status} ${detail.slice(0, 500)}`);
+    }
+  }
+}
+
 export function emailProvider(): EmailProvider {
+  if (config.EMAIL_PROVIDER === 'sendgrid') {
+    return new SendGridEmailProvider(config.SENDGRID_API_KEY, {
+      email: config.EMAIL_FROM,
+      name: config.EMAIL_FROM_NAME,
+    });
+  }
   return new LogEmailProvider();
+}
+
+/**
+ * Sends without failing the request, for endpoints whose response must not
+ * reveal whether an address is registered.
+ */
+export async function sendQuietly(message: EmailMessage): Promise<void> {
+  try {
+    await emailProvider().send(message);
+  } catch (err) {
+    logger.error({ err: (err as Error).message }, 'email send failed');
+  }
 }
 
 export function magicLinkEmail(params: {

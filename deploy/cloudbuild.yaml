@@ -3,7 +3,7 @@
 #   gcloud builds submit --config deploy/cloudbuild.yaml \
 #     --substitutions=_REGION=us-west1,_API_ORIGIN=https://api.scoreassign.com
 #
-# Secrets (MONGODB_URI, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET) live in Secret
+# Secrets (MONGODB_URI, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, SENDGRID_API_KEY) live in Secret
 # Manager and are referenced by name, never baked into the image.
 substitutions:
   _REGION: us-west1
@@ -13,6 +13,7 @@ substitutions:
   _API_ORIGIN: https://api.scoreassign.com
   _ROOT_DOMAIN: scoreassign.com
   _RUN_SA: score-assign-run
+  _EMAIL_FROM: no-reply@scoreassign.com
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api:${SHORT_SHA}
@@ -75,8 +76,8 @@ steps:
       - --allow-unauthenticated
       - --min-instances=1
       - --ingress=internal-and-cloud-load-balancing
-      - --set-env-vars=NODE_ENV=production,APP_ROOT_DOMAIN=${_ROOT_DOMAIN},WEB_ORIGIN=https://${_ROOT_DOMAIN},BILLING_PROVIDER=stub,TRUST_PROXY_HOPS=2
-      - --set-secrets=MONGODB_URI=mongodb-uri:latest,JWT_ACCESS_SECRET=jwt-access-secret:latest,JWT_REFRESH_SECRET=jwt-refresh-secret:latest
+      - --set-env-vars=NODE_ENV=production,APP_ROOT_DOMAIN=${_ROOT_DOMAIN},WEB_ORIGIN=https://${_ROOT_DOMAIN},BILLING_PROVIDER=stub,TRUST_PROXY_HOPS=2,EMAIL_PROVIDER=sendgrid,EMAIL_FROM=${_EMAIL_FROM}
+      - --set-secrets=MONGODB_URI=mongodb-uri:latest,JWT_ACCESS_SECRET=jwt-access-secret:latest,JWT_REFRESH_SECRET=jwt-refresh-secret:latest,SENDGRID_API_KEY=sendgrid-api-key:latest
 
   - id: deploy-web
     name: gcr.io/google.com/cloudsdktool/cloud-sdk

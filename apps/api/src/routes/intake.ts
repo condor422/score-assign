@@ -5,7 +5,7 @@ import { intakeSubmissionSchema, musicianTokenSchema } from '@score-assign/share
 import { resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, forbidden, notFound, unauthorized } from '../middleware/errors.js';
 import { assertCapacity } from '../middleware/entitlements.js';
-import { emailProvider, registrationUpdateEmail } from '../services/email.js';
+import { registrationUpdateEmail, sendQuietly } from '../services/email.js';
 import { resolveGroupIds } from '../services/groups.js';
 import { validateAndNormalize } from '../services/intakeNormalizer.js';
 import { createOpaqueToken, hashToken } from '../services/tokens.js';
@@ -131,7 +131,7 @@ publicIntakeRouter.post(
         confirmTokenHash: hash,
         confirmExpiresAt: new Date(Date.now() + CONFIRM_TTL_MS),
       });
-      await emailProvider().send(
+      await sendQuietly(
         registrationUpdateEmail({
           to: existingMusician.email,
           musicianName: existingMusician.name,
