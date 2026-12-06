@@ -12,3 +12,4 @@ coverage/
 
 # google-github-actions/auth credentials (must never reach the Cloud Build upload)
 gha-creds-*.json
+.uploads/

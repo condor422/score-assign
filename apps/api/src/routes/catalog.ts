@@ -11,6 +11,7 @@ import {
   partsBulkSchema,
   seasonSchema,
   seasonUpdateSchema,
+  songFromLibrarySchema,
   songSchema,
   songUpdateSchema,
 } from '@score-assign/shared';
@@ -18,6 +19,7 @@ import { requireAuth, requireRole, tenantContext } from '../middleware/context.j
 import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
 import { assertCapacity, currentUsage, effectiveLimits } from '../middleware/entitlements.js';
 import { resolveGroupIds } from '../services/groups.js';
+import { alignGroupPreferences, fallbackRanking } from '../services/preferences.js';
 
 export const catalogRouter = Router();
 catalogRouter.use(requireAuth);
@@ -181,6 +183,7 @@ catalogRouter.get(
         arranger: s.arranger,
         order: s.order,
         groupIds: (s.groupIds ?? []).map(String),
+        librarySongId: s.librarySongId ? String(s.librarySongId) : null,
       })),
     );
   }),
@@ -191,12 +194,70 @@ catalogRouter.post(
   requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
+    if (req.body?.librarySongId !== undefined) {
+      const fromLibrary = songFromLibrarySchema.parse(req.body);
+      const library = Types.ObjectId.isValid(fromLibrary.librarySongId)
+        ? await db.LibrarySong.findById(fromLibrary.librarySongId).lean()
+        : null;
+      if (!library) throw notFound('Library song not found');
+      await assertCapacity(tenant, db, 'songs');
+      if (library.parts.length > 0) await assertCapacity(tenant, db, 'parts', library.parts.length);
+      const season = await db.Season.findById(req.params.seasonId, { groupIds: 1 }).lean();
+      if (!season) throw notFound('Program not found');
+      const groupIds = await songGroupsWithin(db, fromLibrary.groupIds ?? [], season.groupIds ?? []);
+      const seasonId = new Types.ObjectId(req.params.seasonId);
+      const [count, partCount] = await Promise.all([
+        db.Song.countDocuments({ seasonId }),
+        db.Part.countDocuments({ seasonId }),
+      ]);
+      const created = await db.Song.create({
+        seasonId,
+        title: library.title,
+        composer: library.composer,
+        arranger: library.arranger,
+        notes: library.notes,
+        order: fromLibrary.order ?? count,
+        groupIds,
+        librarySongId: library._id,
+      });
+      // The program gets its own copy, so tweaks here never touch the library.
+      if (library.parts.length > 0) {
+        await db.Part.insertMany(
+          library.parts.map((p, index) => ({
+            seasonId,
+            songId: created._id,
+            instrumentId: p.instrumentId,
+            partNumber: p.partNumber,
+            difficulty: p.difficulty,
+            minPlayers: p.minPlayers,
+            maxPlayers: p.maxPlayers,
+            notes: p.notes,
+            order: partCount + index,
+          })),
+        );
+      }
+      res.status(201).json({
+        id: String(created._id),
+        title: created.title,
+        librarySongId: String(library._id),
+        partsCopied: library.parts.length,
+      });
+      return;
+    }
     const input = songSchema.parse(req.body);
     await assertCapacity(tenant, db, 'songs');
     const season = await db.Season.findById(req.params.seasonId, { groupIds: 1 }).lean();
     if (!season) throw notFound('Program not found');
     const groupIds = await songGroupsWithin(db, input.groupIds ?? [], season.groupIds ?? []);
     const count = await db.Song.countDocuments({ seasonId: req.params.seasonId });
+    // A new song also starts a library entry, which holds its PDFs.
+    const library = await db.LibrarySong.create({
+      title: input.title,
+      composer: input.composer ?? null,
+      arranger: input.arranger ?? null,
+      notes: input.notes ?? null,
+      parts: [],
+    });
     const created = await db.Song.create({
       seasonId: new Types.ObjectId(req.params.seasonId),
       title: input.title,
@@ -205,8 +266,38 @@ catalogRouter.post(
       notes: input.notes ?? null,
       order: input.order ?? count,
       groupIds,
+      librarySongId: library._id,
     });
-    res.status(201).json({ id: String(created._id), title: created.title });
+    res.status(201).json({
+      id: String(created._id),
+      title: created.title,
+      librarySongId: String(library._id),
+    });
+  }),
+);
+
+/**
+ * Removes a song from one program with its parts and their assignments. The
+ * library song and its PDFs stay for other programs.
+ */
+catalogRouter.delete(
+  '/seasons/:seasonId/songs/:songId',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    if (!Types.ObjectId.isValid(req.params.songId!)) throw notFound('Song not found');
+    const song = await db.Song.findOneAndDelete({
+      _id: req.params.songId,
+      seasonId: req.params.seasonId,
+    });
+    if (!song) throw notFound('Song not found');
+    const parts = await db.Part.find({ songId: song._id }, { _id: 1 }).lean();
+    const partIds = parts.map((p) => p._id);
+    const [assignments] = await Promise.all([
+      db.Assignment.deleteMany({ partId: { $in: partIds } }),
+      db.Part.deleteMany({ songId: song._id }),
+    ]);
+    res.json({ removed: String(song._id), partsDeleted: partIds.length, assignmentsDeleted: assignments.deletedCount });
   }),
 );
 
@@ -437,7 +528,17 @@ catalogRouter.get(
   '/musicians',
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
-    const musicians = await db.Musician.find({}).sort({ name: 1 }).lean();
+    const seasonId = typeof req.query.seasonId === 'string' && Types.ObjectId.isValid(req.query.seasonId)
+      ? new Types.ObjectId(req.query.seasonId)
+      : null;
+    const [musicians, counts] = await Promise.all([
+      db.Musician.find({}).sort({ name: 1 }).lean(),
+      db.Assignment.aggregate<{ _id: Types.ObjectId; count: number }>([
+        ...(seasonId ? [{ $match: { seasonId } }] : []),
+        { $group: { _id: '$musicianId', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countByMusician = new Map(counts.map((c) => [String(c._id), c.count]));
     res.json(
       musicians.map((m) => ({
         id: String(m._id),
@@ -445,6 +546,11 @@ catalogRouter.get(
         email: m.email,
         phone: m.phone,
         instruments: m.instruments,
+        groupPreferences: (m.groupPreferences ?? []).map((g) => ({
+          groupId: String(g.groupId),
+          instruments: g.instruments,
+        })),
+        assignedCount: countByMusician.get(String(m._id)) ?? 0,
         willingToDouble: m.willingToDouble,
         experienceLevel: m.experienceLevel,
         difficultyPreference: m.difficultyPreference,
@@ -462,12 +568,14 @@ catalogRouter.post(
   requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
-    const input = musicianSchema.parse(req.body);
+    const { groupIds, groupPreferences, ...input } = musicianSchema.parse(req.body);
     await assertCapacity(tenant, db, 'musicians');
+    const resolved = await resolveGroupIds(db, groupIds ?? []);
     const created = await db.Musician.create({
       ...input,
+      ...musicianRankings(resolved, groupPreferences, input.instruments),
       phone: input.phone ?? null,
-      groupIds: await resolveGroupIds(db, input.groupIds ?? []),
+      groupIds: resolved,
       sourceResponseIds: [],
     });
     res.status(201).json({ id: String(created._id), name: created.name });
@@ -479,16 +587,18 @@ catalogRouter.put(
   requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
-    const { groupIds, ...input } = musicianSchema.parse(req.body);
+    const { groupIds, groupPreferences, ...input } = musicianSchema.parse(req.body);
+    const existing = await db.Musician.findById(req.params.id).lean();
+    if (!existing) throw notFound('Musician not found');
+    const resolved = groupIds !== undefined ? await resolveGroupIds(db, groupIds) : existing.groupIds;
+    const rankings = musicianRankings(
+      resolved,
+      groupPreferences ?? existing.groupPreferences ?? [],
+      input.instruments.length > 0 || groupPreferences ? input.instruments : existing.instruments,
+    );
     const updated = await db.Musician.findByIdAndUpdate(
       req.params.id,
-      {
-        $set: {
-          ...input,
-          phone: input.phone ?? null,
-          ...(groupIds !== undefined ? { groupIds: await resolveGroupIds(db, groupIds) } : {}),
-        },
-      },
+      { $set: { ...input, ...rankings, phone: input.phone ?? null, groupIds: resolved } },
       { new: true },
     );
     if (!updated) throw notFound('Musician not found');
@@ -502,15 +612,46 @@ catalogRouter.put(
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { groupIds } = musicianGroupsSchema.parse(req.body);
+    const musician = await db.Musician.findById(req.params.id, {
+      instruments: 1,
+      groupPreferences: 1,
+    }).lean();
+    if (!musician) throw notFound('Musician not found');
+    const resolved = await resolveGroupIds(db, groupIds);
+    // A newly joined group starts from the musician's fallback ranking.
     const updated = await db.Musician.findByIdAndUpdate(
       req.params.id,
-      { $set: { groupIds: await resolveGroupIds(db, groupIds) } },
+      {
+        $set: {
+          groupIds: resolved,
+          groupPreferences: alignGroupPreferences(
+            resolved,
+            musician.groupPreferences ?? [],
+            musician.instruments,
+          ),
+        },
+      },
       { new: true },
     );
     if (!updated) throw notFound('Musician not found');
     res.json({ id: String(updated._id), groupIds: updated.groupIds.map(String) });
   }),
 );
+
+/**
+ * Per-group rankings aligned to the musician's groups, plus the fallback
+ * ranking. At least one instrument must be ranked somewhere.
+ */
+function musicianRankings(
+  groupIds: Types.ObjectId[],
+  groupPreferences: { groupId: unknown; instruments: { instrumentId: string; rank: number }[] }[] | undefined,
+  instruments: { instrumentId: string; rank: number }[],
+) {
+  const aligned = alignGroupPreferences(groupIds, groupPreferences ?? [], instruments);
+  const fallback = fallbackRanking(instruments, aligned);
+  if (fallback.length === 0) throw badRequest('Rank at least one instrument');
+  return { instruments: fallback, groupPreferences: aligned };
+}
 
 /** Live usage against the tenant's effective plan limits, for the UI meters. */
 catalogRouter.get(

@@ -30,6 +30,10 @@ export async function loadEngineInputs(
     musicians: musicianDocs.map((m) => ({
       id: String(m._id),
       preferences: m.instruments.map((i) => ({ instrumentId: i.instrumentId, rank: i.rank })),
+      groupPreferences: (m.groupPreferences ?? []).map((g) => ({
+        groupId: String(g.groupId),
+        preferences: g.instruments.map((i) => ({ instrumentId: i.instrumentId, rank: i.rank })),
+      })),
       willingToDouble: m.willingToDouble,
       experienceLevel: m.experienceLevel,
       difficultyPreference: m.difficultyPreference,

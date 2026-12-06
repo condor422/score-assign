@@ -31,12 +31,15 @@ function MusicianChip({
   data,
   locked,
   confirmation,
+  count,
 }: {
   label: string;
   dragId: string;
   data: DragData;
   locked?: boolean;
   confirmation?: BoardAssignment['confirmation'];
+  /** Parts the musician holds, shown as a badge on roster chips. */
+  count?: number;
 }): JSX.Element {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: dragId, data });
 
@@ -55,6 +58,17 @@ function MusicianChip({
       {locked ? <span title="Locked">🔒</span> : null}
       {confirmation === 'accepted' ? <span title="Confirmed">✓</span> : null}
       {confirmation === 'declined' ? <span title="Declined">✕</span> : null}
+      {count !== undefined ? (
+        <span
+          title={`${count} part${count === 1 ? '' : 's'} held`}
+          className={clsx(
+            'min-w-[1.5rem] rounded-full px-1.5 text-center text-xs font-semibold',
+            count === 0 ? 'bg-slate-200 text-slate-600' : 'bg-ink text-white',
+          )}
+        >
+          {count}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -130,8 +144,10 @@ function PartColumn({
   );
 }
 
+/** The full roster: dragging from here always adds a part, never moves one. */
 function Pool({ board }: { board: Board }): JSX.Element {
   const { setNodeRef, isOver } = useDroppable({ id: POOL_ID });
+  const idle = board.roster.filter((m) => m.assignedCount === 0).length;
 
   return (
     <div
@@ -141,18 +157,74 @@ function Pool({ board }: { board: Board }): JSX.Element {
         isOver ? 'border-ink bg-slate-50' : 'border-slate-200 bg-slate-100',
       )}
     >
-      <p className="mb-2 text-sm font-semibold">Unassigned ({board.unassigned.length})</p>
+      <p className="text-sm font-semibold">Roster ({board.roster.length})</p>
+      <p className="hint mb-2">
+        Drag onto a part to add it. Drop a part here to remove it.
+        {idle > 0 ? ` ${idle} without a part.` : ''}
+      </p>
       <div className="space-y-2">
-        {board.unassigned.map((musician) => (
+        {board.roster.map((musician) => (
           <MusicianChip
             key={musician.id}
             dragId={`pool-${musician.id}`}
             label={musician.name}
+            count={musician.assignedCount}
             data={{ assignmentId: null, musicianId: musician.id, musicianName: musician.name }}
           />
         ))}
-        {board.unassigned.length === 0 ? <p className="hint">Everyone has a part.</p> : null}
+        {board.roster.length === 0 ? <p className="hint">No active musicians yet.</p> : null}
       </div>
+    </div>
+  );
+}
+
+/** Musicians in the song's groups who hold no part in it. */
+function uncoveredMusicians(board: Board, songId: string, parts: BoardPart[]): Board['roster'] {
+  const songGroups = board.songs.find((s) => s.id === songId)?.groupIds ?? [];
+  const covered = new Set(parts.flatMap((p) => p.assignments.map((a) => a.musicianId)));
+  return board.roster.filter(
+    (m) =>
+      !covered.has(m.id) &&
+      (songGroups.length === 0 || m.groupIds.some((g) => songGroups.includes(g))),
+  );
+}
+
+function SongHeader({
+  title,
+  uncovered,
+}: {
+  title: string;
+  uncovered: Board['roster'];
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative mb-2 flex items-center gap-2">
+      <h2 className="truncate text-sm font-semibold">{title}</h2>
+      {uncovered.length > 0 ? (
+        <button
+          type="button"
+          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
+          title="Musicians in this song's groups with no part in it"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          ⚠ {uncovered.length} without a part
+        </button>
+      ) : (
+        <span className="text-xs text-emerald-700" title="Everyone in this song's groups has a part">
+          ✓ Everyone covered
+        </span>
+      )}
+      {open && uncovered.length > 0 ? (
+        <div className="absolute left-0 top-full z-10 mt-1 w-64 rounded-md border border-amber-300 bg-white p-3 shadow-lg">
+          <p className="mb-1 text-xs font-semibold text-amber-800">No part in {title}</p>
+          <ul className="max-h-60 space-y-0.5 overflow-y-auto text-sm">
+            {uncovered.map((m) => (
+              <li key={m.id}>{m.name}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -253,9 +325,9 @@ export function AssignmentBoardPage(): JSX.Element {
   const grouped = useMemo(() => {
     const map = new Map<string, BoardPart[]>();
     for (const part of board.data?.parts ?? []) {
-      const bucket = map.get(part.songTitle) ?? [];
+      const bucket = map.get(part.songId) ?? [];
       bucket.push(part);
-      map.set(part.songTitle, bucket);
+      map.set(part.songId, bucket);
     }
     return [...map.entries()];
   }, [board.data]);
@@ -387,8 +459,13 @@ export function AssignmentBoardPage(): JSX.Element {
         >
           <div className="flex gap-4 overflow-x-auto pb-4">
             <Pool board={board.data} />
-            {grouped.map(([songTitle, parts]) => (
-              <div key={songTitle} className="flex gap-4">
+            {grouped.map(([songId, parts]) => (
+              <div key={songId} className="shrink-0">
+                <SongHeader
+                  title={parts[0]!.songTitle}
+                  uncovered={uncoveredMusicians(board.data!, songId, parts)}
+                />
+                <div className="flex gap-4">
                 {parts.map((part) => (
                   <PartColumn
                     key={part.id}
@@ -399,6 +476,7 @@ export function AssignmentBoardPage(): JSX.Element {
                     onRemove={(assignment) => remove.mutate(assignment.id)}
                   />
                 ))}
+                </div>
               </div>
             ))}
             {board.data.parts.length === 0 ? (

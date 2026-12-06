@@ -15,6 +15,7 @@ import { platformModels, type TenantDoc } from '../models/platform.js';
 import type { TenantModels } from '../models/tenant.js';
 import { conflict } from '../middleware/errors.js';
 import { logger } from '../logger.js';
+import { migrateTenantData } from './preferences.js';
 
 /** Idempotently loads the plan and launch discount catalogue. */
 export async function ensurePlatformCatalog(): Promise<void> {
@@ -166,15 +167,17 @@ export async function ensureDefaultInstruments(db: TenantModels): Promise<void> 
   }
 }
 
-/** Brings every existing workspace's instrument list up to the current defaults. */
+/** Brings every existing workspace's instruments and data up to the current shape. */
 export async function upgradeExistingTenants(): Promise<void> {
   const { Tenant } = platformModels(getBaseConnection());
   const tenants = await Tenant.find({}, { dbName: 1, slug: 1 }).lean();
   for (const tenant of tenants) {
     try {
-      await ensureDefaultInstruments(getTenantModels(tenant.dbName));
+      const db = getTenantModels(tenant.dbName);
+      await ensureDefaultInstruments(db);
+      await migrateTenantData(db);
     } catch (error) {
-      logger.error({ err: error, tenant: tenant.slug }, 'failed to upgrade tenant instruments');
+      logger.error({ err: error, tenant: tenant.slug }, 'failed to upgrade tenant data');
     }
   }
 }
