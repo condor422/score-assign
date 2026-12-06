@@ -229,7 +229,14 @@ libraryRouter.post(
 
     const objectKey = `library/${String(song._id)}/${tag.instrumentId}/${tag.partNumber}/${randomUUID()}.pdf`;
     const storage = objectStorage();
-    const { filename, size } = await receivePdf(req, (body) => storage.put(objectKey, body, 'application/pdf'));
+    let received: { filename: string; size: number };
+    try {
+      received = await receivePdf(req, (body) => storage.put(objectKey, body, 'application/pdf'));
+    } catch (error) {
+      await storage.remove(objectKey).catch(() => undefined);
+      throw error;
+    }
+    const { filename, size } = received;
 
     const file = await db.SongFile.create({
       librarySongId: song._id,
@@ -256,6 +263,7 @@ function receivePdf(
 ): Promise<{ filename: string; size: number }> {
   return new Promise((resolve, reject) => {
     let handled = false;
+    let body: PassThrough | null = null;
     let parser: busboy.Busboy;
     try {
       parser = busboy({ headers: req.headers, limits: { files: 1 } });
@@ -276,7 +284,6 @@ function receivePdf(
         return;
       }
       let head = Buffer.alloc(0);
-      let body: PassThrough | null = null;
       let upload: Promise<number> | null = null;
       stream.on('data', (chunk: Buffer) => {
         if (body) return;
@@ -304,6 +311,13 @@ function receivePdf(
       if (!handled) reject(badRequest('Attach a PDF file'));
     });
     parser.on('error', () => reject(badRequest('Could not read the upload')));
+    req.on('close', () => {
+      if (req.complete) return;
+      const cancelled = badRequest('The upload was cancelled');
+      body?.destroy(cancelled);
+      parser.destroy();
+      reject(cancelled);
+    });
     req.pipe(parser);
   });
 }
