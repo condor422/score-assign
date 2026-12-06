@@ -222,7 +222,9 @@ export function PublicIntakePage(): JSX.Element {
             instruments={data.instruments}
             value={answers[field.key]}
             onChange={(next) => setAnswers((prev) => ({ ...prev, [field.key]: next }))}
-            {...(perGroup && field.role === 'instruments' ? { rankingGroups: selectedGroups } : {})}
+            {...(perGroup && field.role === 'instruments' && (selectedGroups.length > 0 || groupsField?.required)
+              ? { rankingGroups: selectedGroups }
+              : {})}
           />
         ))}
 
