@@ -65,7 +65,7 @@ export async function migrateTenantData(db: TenantModels): Promise<void> {
   for (const song of unlinked) {
     const parts = await db.Part.find({ songId: song._id }).sort({ order: 1, partNumber: 1 }).lean();
     const library = await db.LibrarySong.create({
-      title: song.title,
+      title: song.title?.trim() || 'Untitled song',
       composer: song.composer,
       arranger: song.arranger,
       notes: song.notes,
