@@ -40,7 +40,13 @@ function Field({
           <GroupRankings
             groups={rankingGroups}
             instruments={instruments}
-            value={value && typeof value === 'object' && !Array.isArray(value) ? value : {}}
+            value={
+              Array.isArray(value)
+                ? Object.fromEntries(rankingGroups.map((g) => [g.id, value as string[]]))
+                : value && typeof value === 'object'
+                  ? value
+                  : {}
+            }
             onChange={onChange}
           />
         )
