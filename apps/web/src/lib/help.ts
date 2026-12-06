@@ -45,8 +45,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           '1. Open the intake form and share the link.',
           '2. On Program, create the program, choose the groups performing, then add songs and parts.',
-          '3. On Musicians, check registrations and set which groups each person plays in.',
-          '4. On Assignments, press "Assign parts now", adjust by dragging, then email everyone their parts.',
+          '3. On Musicians, check registrations, set which groups each person plays in, and check their instrument preferences for each group.',
+          '4. On Assignments, press "Assign parts now" and adjust by dragging. A musician can hold parts in several songs. Then press "Email parts" to send each player an email with their part PDFs attached.',
         ],
       },
     ],
@@ -75,6 +75,23 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'Add each song with "Add a song". Under "Played by", choose the groups that play it — for a combined piece, pick several. "All groups" means every group performing in the program.',
           'Only musicians in a song\u2019s groups are chosen for it when parts are assigned.',
+          'Songs live in your workspace library, so you can reuse them. Use "Add from library" to bring a song you have used before into this program.',
+          'Adding a song from the library copies its parts into the program. You can change those parts for this program without changing the library version.',
+        ],
+      },
+      {
+        heading: 'Removing a song',
+        body: [
+          'Removing a song from a program also deletes everyone assigned to its parts in that program. You will be asked to confirm first.',
+          'The song and its PDFs stay in your library, ready for a future program.',
+        ],
+      },
+      {
+        heading: 'Song PDFs',
+        body: [
+          'Open a song card, or a song in the library, to upload its PDFs. Upload a PDF for each instrument and part, such as C Flute 1st.',
+          'A part can have more than one file.',
+          'PDFs are kept on the library song, so they come along whenever you reuse the song.',
         ],
       },
       {
@@ -102,7 +119,14 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Adding musicians',
         body: [
           'People who fill in your intake form appear here automatically. Use "Add musician" for anyone who registered on paper.',
-          'List instruments in order of preference. The first one is what they most want to play.',
+          'Instrument preferences are ranked separately for each group. In each group, the first instrument is what they most want to play there.',
+        ],
+      },
+      {
+        heading: 'Musician cards',
+        body: [
+          'Each musician has a card showing their name, their first-choice instrument in each group, their email, their groups and how many parts they hold.',
+          'Click a card to open it and edit their instrument rankings for each group, their groups, doubling and experience.',
         ],
       },
       {
@@ -137,14 +161,23 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'Adjusting by hand',
         body: [
-          'Drag a musician card to another part, or to Unassigned. You will see a warning if the move breaks a rule, such as the musician not playing that instrument or not being in the song\u2019s groups.',
+          'Every musician stays in the roster, even after they are assigned. Their chip shows how many parts they hold.',
+          'Drag a musician from the roster onto a part to add a new assignment. A musician can hold parts in several songs, on different instruments.',
+          'Drag an assignment chip to another part to move it, or to Unassigned to remove it. You will see a warning if the move breaks a rule, such as the musician not playing that instrument or not being in the song\u2019s groups.',
           'Lock an assignment to keep it through later runs.',
+        ],
+      },
+      {
+        heading: 'Song coverage',
+        body: [
+          'Each song warns you about musicians in its groups who have no part in that song, so nobody is left out by mistake.',
         ],
       },
       {
         heading: 'Telling musicians',
         body: [
-          '"Email parts" sends each musician a link to their parts. They can accept or decline each one; a \u2713 or \u2715 on the card shows their answer.',
+          '"Email parts" sends each musician an email with their part PDFs attached and a link to their parts.',
+          'From the link they can accept or decline each part; a \u2713 or \u2715 on the card shows their answer.',
         ],
       },
     ],
@@ -164,12 +197,14 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'Edit a question\u2019s wording and help text in place, mark it required, and use the arrows to reorder.',
           'Questions with a blue tag feed the assignment engine (for example, the instrument ranking), so keep them on the form.',
+          'The instrument ranking asks players to rank their instruments separately for each group they choose.',
         ],
       },
       {
         heading: 'Groups question',
         body: [
           '"Add a groups question" lets players choose which of your workspace groups they play in. Their answer sets their groups on the Musicians page.',
+          'After choosing their groups, players rank their instruments for each group, which sets their instrument preferences per group.',
         ],
       },
     ],
@@ -237,7 +272,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'Instruments',
         body: [
-          'Choose every instrument you can play, then drag them by the handle into order with your favourite first.',
+          'First tick the groups you play in. Then, for each group, drag your instruments by the handle into order with your favourite first.',
+          'You can rank them differently in each group.',
         ],
       },
       {
