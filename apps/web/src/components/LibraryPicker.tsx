@@ -26,7 +26,7 @@ export function LibraryPicker({ programId, songs, groups, onAdded }: Props): JSX
     mutationFn: () =>
       api<{ id: string; partsCopied: number }>(`/seasons/${programId}/songs`, {
         method: 'POST',
-        body: { librarySongId, groupIds },
+        body: { librarySongId, groupIds: groupIds.filter((id) => groups.some((g) => g.id === id)) },
       }),
     onSuccess: (created) => {
       setLibrarySongId('');
