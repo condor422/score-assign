@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import type { Types } from 'mongoose';
 import { mergeGroupRankings, type InstrumentPreference } from '@score-assign/shared';
 import type { GroupPreferenceDoc, TenantModels } from '../models/tenant.js';
 
