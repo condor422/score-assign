@@ -1113,7 +1113,7 @@ describe('song library', () => {
   });
 
   it('validates PDF uploads and their part tags', async () => {
-    const { api, flute, alto, librarySongId, seasonId } = await setup('library-pdf');
+    const { session, api, flute, alto, librarySongId, seasonId } = await setup('library-pdf');
     const upload = (query: string, body: Buffer, contentType = 'application/pdf', filename = 'part.pdf') =>
       api('post', `/library/songs/${librarySongId}/files?${query}`).attach('file', body, { filename, contentType });
 
@@ -1157,6 +1157,18 @@ describe('song library', () => {
     expect((await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body).toHaveLength(2);
     // The library song cannot go while a program still uses it.
     await api('delete', `/library/songs/${librarySongId}`).expect(409);
+
+    // Part PDFs are for directors only.
+    const remaining = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string }[];
+    const { signAccessToken, verifyAccessToken } = await import('../src/services/tokens.js');
+    const { sub, email, tenantId, tenantSlug, isPlatformAdmin } = verifyAccessToken(session.accessToken);
+    const viewerToken = signAccessToken({ sub, email, tenantId, tenantSlug, isPlatformAdmin, role: 'viewer' });
+    const viewer = { accessToken: viewerToken, slug: 'library-pdf' };
+    await request(app).get(`/api/v1/library/songs/${librarySongId}/files`).set(auth(viewer)).expect(403);
+    await request(app)
+      .get(`/api/v1/library/songs/${librarySongId}/files/${remaining[0]!.id}/download`)
+      .set(auth(viewer))
+      .expect(403);
   });
 
   it('attaches the PDFs for each musician\'s parts when emailing parts', async () => {

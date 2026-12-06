@@ -23,6 +23,7 @@ import type { BoardPart, Group, Instrument, Song } from '../lib/types';
 import { ConfirmDialog } from './ConfirmDialog';
 import { GroupPicker } from './GroupPicker';
 import { SongFiles } from './SongFiles';
+import { useSession } from '../auth/SessionContext';
 import { ChevronIcon, GripIcon, PencilIcon, TrashIcon } from './Icons';
 
 type Difficulty = BoardPart['difficulty'];
@@ -259,6 +260,8 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
   const [order, setOrder] = useState(parts.map((p) => p.id));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const { session } = useSession();
+  const canManagePdfs = Boolean(session?.user.role && session.user.role !== 'viewer');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -447,7 +450,7 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
               </DndContext>
             </div>
           )}
-          {song.librarySongId ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
+          {song.librarySongId && canManagePdfs ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
           {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
           <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
             {song.librarySongId ? (

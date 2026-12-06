@@ -185,6 +185,7 @@ function serializeFile(file: { _id: Types.ObjectId; instrumentId: Types.ObjectId
 
 libraryRouter.get(
   '/library/songs/:id/files',
+  requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const files = await db.SongFile.find({ librarySongId: req.params.id })
@@ -324,6 +325,7 @@ function receivePdf(
 
 libraryRouter.get(
   '/library/songs/:id/files/:fileId/download',
+  requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const file = await db.SongFile.findOne({ _id: req.params.fileId, librarySongId: req.params.id }).lean();
