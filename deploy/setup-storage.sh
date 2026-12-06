@@ -31,8 +31,15 @@ if ! gcloud iam service-accounts describe "$STORAGE_SA" >/dev/null 2>&1; then
 fi
 
 # Object admin on this bucket only, not project-wide.
-gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" \
-  --member="serviceAccount:${STORAGE_SA}" --role=roles/storage.objectAdmin >/dev/null
+# A new service account takes a little while to become visible to IAM.
+for attempt in 1 2 3 4 5 6; do
+  if gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" \
+    --member="serviceAccount:${STORAGE_SA}" --role=roles/storage.objectAdmin >/dev/null; then
+    break
+  fi
+  [ "$attempt" = 6 ] && exit 1
+  sleep 10
+done
 
 if ! gcloud secrets describe "$SECRET" >/dev/null 2>&1; then
   KEY_FILE="$(mktemp)"
