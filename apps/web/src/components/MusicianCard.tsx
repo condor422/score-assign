@@ -68,7 +68,6 @@ export function MusicianCard({ musician, instruments, groups, expanded, onToggle
         body: {
           name: musician.name,
           email: musician.email,
-          ...(musician.phone ? { phone: musician.phone } : {}),
           instruments: selectedGroups.length > 0 ? [] : toRanking(draft.fallback),
           groupIds: draft.groupIds,
           groupPreferences: selectedGroups

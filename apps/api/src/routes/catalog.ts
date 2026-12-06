@@ -598,7 +598,7 @@ catalogRouter.put(
     );
     const updated = await db.Musician.findByIdAndUpdate(
       req.params.id,
-      { $set: { ...input, ...rankings, phone: input.phone ?? null, groupIds: resolved } },
+      { $set: { ...input, ...rankings, ...(input.phone !== undefined ? { phone: input.phone } : {}), groupIds: resolved } },
       { new: true },
     );
     if (!updated) throw notFound('Musician not found');
