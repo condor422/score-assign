@@ -16,7 +16,9 @@ STORAGE_SA="${STORAGE_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 RUN_SA="${RUN_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
-gcloud services enable storage.googleapis.com secretmanager.googleapis.com iam.googleapis.com
+# Enabling APIs needs serviceusage permissions; they are usually already on.
+gcloud services enable storage.googleapis.com secretmanager.googleapis.com iam.googleapis.com \
+  || echo "Could not enable APIs (continuing; enable them in the console if later steps fail)." >&2
 
 if ! gcloud storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
   gcloud storage buckets create "gs://${BUCKET}" \
