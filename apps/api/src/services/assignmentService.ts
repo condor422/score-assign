@@ -158,10 +158,17 @@ export async function revertRun(db: TenantModels, runId: string): Promise<number
   if (!run) throw notFound('Assignment run not found');
 
   await db.Assignment.deleteMany({ seasonId: run.seasonId });
-  if (run.snapshotBefore.length === 0) return 0;
+  // Parts of songs removed from the program since the run are gone; skip them.
+  const liveParts = new Set(
+    (await db.Part.find({ _id: { $in: run.snapshotBefore.map((a) => a.partId) } }, { _id: 1 }).lean()).map((p) =>
+      String(p._id),
+    ),
+  );
+  const restorable = run.snapshotBefore.filter((a) => liveParts.has(String(a.partId)));
+  if (restorable.length === 0) return 0;
 
   await db.Assignment.insertMany(
-    run.snapshotBefore.map((a) => ({
+    restorable.map((a) => ({
       seasonId: run.seasonId,
       partId: a.partId,
       musicianId: a.musicianId,
@@ -172,7 +179,7 @@ export async function revertRun(db: TenantModels, runId: string): Promise<number
       confirmation: { status: 'pending' as const, respondedAt: null, note: null },
     })),
   );
-  return run.snapshotBefore.length;
+  return restorable.length;
 }
 
 /** Advisory checks for a drag-and-drop move; the director may proceed anyway. */
