@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useSession } from '../auth/SessionContext';
+import { CopyLinkButton } from '../components/CopyLinkButton';
 import type { FormSummary, PublicFormField } from '../lib/types';
 
 interface FormDefinition {
@@ -199,7 +200,7 @@ export function FormBuilderPage(): JSX.Element {
             onChange={(e) => update({ confirmationMessage: e.target.value })}
           />
         </div>
-        <p className="break-all rounded bg-slate-50 px-2 py-1 text-xs text-slate-600">{publicUrl}</p>
+        <CopyLinkButton url={publicUrl} />
       </div>
 
       <div className="space-y-3">

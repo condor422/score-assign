@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { CopyLinkButton } from '../components/CopyLinkButton';
 import { useSession } from '../auth/SessionContext';
 import { formatProgramDate, useCurrentProgram } from '../lib/program';
 import type { FormSummary, Usage } from '../lib/types';
@@ -79,7 +80,7 @@ export function DashboardPage(): JSX.Element {
               </p>
               <p className="hint">{openForm.responseCount} response(s)</p>
               {intakeUrl ? (
-                <p className="break-all rounded bg-slate-50 px-2 py-1 text-xs text-slate-600">{intakeUrl}</p>
+                <CopyLinkButton url={intakeUrl} />
               ) : null}
               <Link className="btn-secondary" to="/form">
                 Edit questions
