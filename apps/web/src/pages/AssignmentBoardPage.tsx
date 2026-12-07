@@ -388,7 +388,10 @@ export function AssignmentBoardPage(): JSX.Element {
 
   const remove = useMutation({
     mutationFn: (assignmentId: string) => api(`/assignments/${assignmentId}`, { method: 'DELETE' }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      setNotice(null);
+    },
   });
 
   const lock = useMutation({
@@ -432,7 +435,9 @@ export function AssignmentBoardPage(): JSX.Element {
     const ids = song?.groupIds ?? [];
     if (programGroups.length > 0) {
       const matched = programGroups.filter((g) => ids.includes(g.id));
-      return matched.length === 0 ? ['All groups'] : matched.map((g) => g.name);
+      return matched.length === 0 || (programGroups.length > 1 && matched.length === programGroups.length)
+        ? ['All groups']
+        : matched.map((g) => g.name);
     }
     return (allGroups.data ?? []).filter((g) => ids.includes(g.id)).map((g) => g.name);
   };
