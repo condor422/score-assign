@@ -261,7 +261,7 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { session } = useSession();
-  const canManagePdfs = Boolean(session?.user.role && session.user.role !== 'viewer');
+  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -450,28 +450,30 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
               </DndContext>
             </div>
           )}
-          {song.librarySongId && canManagePdfs ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
+          {song.librarySongId && isDirector ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
           {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
-          <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
-            {song.librarySongId ? (
+          {isDirector ? (
+            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+              {song.librarySongId ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={saveToLibrary.isPending || parts.length === 0}
+                  title="Make these parts the library version of this song"
+                  onClick={() => saveToLibrary.mutate()}
+                >
+                  Save parts to library
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="btn-secondary"
-                disabled={saveToLibrary.isPending || parts.length === 0}
-                title="Make these parts the library version of this song"
-                onClick={() => saveToLibrary.mutate()}
+                className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                onClick={() => setConfirmRemove(true)}
               >
-                Save parts to library
+                Remove from program
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-              onClick={() => setConfirmRemove(true)}
-            >
-              Remove from program
-            </button>
-          </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {confirmRemove ? (
