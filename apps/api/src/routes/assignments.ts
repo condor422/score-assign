@@ -13,6 +13,7 @@ import { assignmentNoticeEmail, emailProvider, type EmailAttachment } from '../s
 import { songGroupIds } from '../services/groups.js';
 import { objectStorage } from '../services/storage.js';
 import { recordAudit } from '../services/audit.js';
+import { logger } from '../logger.js';
 
 export const assignmentsRouter = Router();
 assignmentsRouter.use(requireAuth);
@@ -328,6 +329,7 @@ assignmentsRouter.post(
     };
 
     let sent = 0;
+    const failed: string[] = [];
     for (const musician of musicians) {
       const held = assignments.filter((a) => String(a.musicianId) === String(musician._id));
       const lines = held
@@ -340,18 +342,24 @@ assignmentsRouter.post(
         })
         .filter((l): l is string => Boolean(l));
       if (lines.length === 0) continue;
-      await mailer.send(
-        assignmentNoticeEmail({
-          to: musician.email,
-          musicianName: musician.name,
-          tenantName: tenant.name,
-          lines,
-          attachments: await attachmentsFor(held),
-        }),
-      );
-      sent += 1;
+      try {
+        await mailer.send(
+          assignmentNoticeEmail({
+            to: musician.email,
+            musicianName: musician.name,
+            tenantName: tenant.name,
+            lines,
+            attachments: await attachmentsFor(held),
+          }),
+        );
+        sent += 1;
+      } catch (err) {
+        // One bad address or file should not stop everyone else's notice.
+        logger.error({ err: (err as Error).message, musicianId: String(musician._id) }, 'part notice failed');
+        failed.push(musician.name);
+      }
     }
 
-    res.json({ notified: sent });
+    res.json({ notified: sent, failed });
   }),
 );

@@ -317,9 +317,16 @@ export function AssignmentBoardPage(): JSX.Element {
   });
 
   const notify = useMutation({
-    mutationFn: () => api<{ notified: number }>(`/seasons/${seasonId}/notify`, { method: 'POST' }),
+    mutationFn: () => api<{ notified: number; failed: string[] }>(`/seasons/${seasonId}/notify`, { method: 'POST' }),
     onSuccess: (result) =>
-      setNotice({ tone: 'info', text: `Emailed ${result.notified} musician(s) their parts.` }),
+      setNotice(
+        result.failed.length > 0
+          ? {
+              tone: 'warn',
+              text: `Emailed ${result.notified} musician(s). Could not email: ${result.failed.join(', ')}.`,
+            }
+          : { tone: 'info', text: `Emailed ${result.notified} musician(s) their parts.` },
+      ),
   });
 
   const grouped = useMemo(() => {

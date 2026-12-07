@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SendGridEmailProvider } from '../src/services/email.js';
+import { MAX_ATTACHMENT_BYTES, SendGridEmailProvider, assignmentNoticeEmail } from '../src/services/email.js';
 
 const from = { email: 'no-reply@scoreassign.com', name: 'ScoreAssign' };
 const message = { to: 'ann@example.org', subject: 'Hi', text: 'Link: https://x/verify?token=abc' };
@@ -48,5 +48,21 @@ describe('SendGridEmailProvider', () => {
     const sent = new SendGridEmailProvider('SG.test', from).send(message);
     await expect(sent).rejects.toThrow('403');
     await expect(sent).rejects.not.toThrow('token=abc');
+  });
+});
+
+describe('assignmentNoticeEmail', () => {
+  const pdf = (bytes: number) => ({ filename: 'p.pdf', contentType: 'application/pdf', content: Buffer.alloc(bytes) });
+  const notice = (attachments: ReturnType<typeof pdf>[]) =>
+    assignmentNoticeEmail({ to: 'a@example.org', musicianName: 'Ann', tenantName: 'Band', lines: ['Song'], attachments });
+
+  it('attaches PDFs that fit', () => {
+    expect(notice([pdf(1024)]).attachments).toHaveLength(1);
+  });
+
+  it('leaves PDFs off when they are too large to email', () => {
+    const email = notice([pdf(MAX_ATTACHMENT_BYTES), pdf(1)]);
+    expect(email.attachments).toBeUndefined();
+    expect(email.text).toContain('too large to email');
   });
 });

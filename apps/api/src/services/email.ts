@@ -133,6 +133,12 @@ export function registrationUpdateEmail(params: {
   };
 }
 
+/**
+ * SendGrid rejects messages over 30 MB, and base64 grows attachments by a
+ * third, so larger sets of PDFs are left off the email.
+ */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+
 export function assignmentNoticeEmail(params: {
   to: string;
   musicianName: string;
@@ -140,13 +146,16 @@ export function assignmentNoticeEmail(params: {
   lines: string[];
   attachments?: EmailAttachment[];
 }): EmailMessage {
-  const attached = params.attachments ?? [];
+  const all = params.attachments ?? [];
+  const tooLarge = all.reduce((sum, a) => sum + a.content.length, 0) > MAX_ATTACHMENT_BYTES;
+  const attached = tooLarge ? [] : all;
   return {
     to: params.to,
     subject: `Your parts for ${params.tenantName}`,
     text:
       `Hi ${params.musicianName},\n\nYou have been assigned the following parts:\n\n` +
       params.lines.map((l) => `  - ${l}`).join('\n') +
+      (tooLarge ? '\n\nYour part music is too large to email. Ask your director for a copy.' : '') +
       (attached.length > 0 ? `\n\nYour part music is attached (${attached.length} PDF${attached.length === 1 ? '' : 's'}).` : '') +
       '\n\nPlease sign in to confirm.\n',
     ...(attached.length > 0 ? { attachments: attached } : {}),
