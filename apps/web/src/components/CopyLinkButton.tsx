@@ -5,7 +5,7 @@ interface CopyLinkButtonProps {
   label?: string;
 }
 
-function fallbackCopy(text: string): void {
+function fallbackCopy(text: string): boolean {
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
@@ -14,7 +14,9 @@ function fallbackCopy(text: string): void {
   document.body.appendChild(textarea);
   textarea.select();
   try {
-    document.execCommand('copy');
+    return document.execCommand('copy');
+  } catch {
+    return false;
   } finally {
     document.body.removeChild(textarea);
   }
@@ -31,10 +33,15 @@ export function CopyLinkButton({ url, label = 'Copy registration link' }: CopyLi
   }, []);
 
   const handleClick = async (): Promise<void> => {
+    let ok = true;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      fallbackCopy(url);
+      ok = fallbackCopy(url);
+    }
+    if (!ok) {
+      window.prompt('Copy this link:', url);
+      return;
     }
     setCopied(true);
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
