@@ -25,6 +25,20 @@ describe('SendGridEmailProvider', () => {
     });
   });
 
+  it('sends attachments as base64', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new SendGridEmailProvider('SG.test', from).send({
+      ...message,
+      attachments: [{ filename: 'flute-1.pdf', contentType: 'application/pdf', content: Buffer.from('%PDF') }],
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).attachments).toEqual([
+      { content: Buffer.from('%PDF').toString('base64'), filename: 'flute-1.pdf', type: 'application/pdf', disposition: 'attachment' },
+    ]);
+  });
+
   it('throws on a rejected send without including the message', async () => {
     vi.stubGlobal(
       'fetch',

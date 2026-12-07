@@ -54,6 +54,16 @@ export class SendGridEmailProvider implements EmailProvider {
         from: this.from,
         subject: message.subject,
         content: [{ type: 'text/plain', value: message.text }],
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                content: a.content.toString('base64'),
+                filename: a.filename,
+                type: a.contentType,
+                disposition: 'attachment',
+              })),
+            }
+          : {}),
         // Click tracking would route sign-in links through SendGrid's redirector.
         tracking_settings: {
           click_tracking: { enable: false, enable_text: false },
