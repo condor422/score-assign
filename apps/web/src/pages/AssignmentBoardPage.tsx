@@ -8,6 +8,7 @@ import {
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
@@ -19,6 +20,23 @@ import { formatProgramDate, useCurrentProgram } from '../lib/program';
 import type { Board, BoardAssignment, BoardPart, Group, RunStats, RunWarning } from '../lib/types';
 
 const POOL_ID = 'pool';
+
+/** Use the live viewport rect for the sticky roster so scrolling during a drag cannot shift its drop zone. */
+const boardCollisionDetection: CollisionDetection = (args) => {
+  const poolNode = args.droppableContainers.find((c) => c.id === POOL_ID)?.node.current;
+  if (!poolNode) return pointerWithin(args);
+  const rect = poolNode.getBoundingClientRect();
+  const droppableRects = new Map(args.droppableRects);
+  droppableRects.set(POOL_ID, {
+    top: rect.top,
+    bottom: rect.bottom,
+    left: rect.left,
+    right: rect.right,
+    width: rect.width,
+    height: rect.height,
+  });
+  return pointerWithin({ ...args, droppableRects });
+};
 
 interface DragData {
   assignmentId: string | null;
@@ -525,7 +543,7 @@ export function AssignmentBoardPage(): JSX.Element {
       {board.data ? (
         <DndContext
           sensors={sensors}
-          collisionDetection={pointerWithin}
+          collisionDetection={boardCollisionDetection}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
