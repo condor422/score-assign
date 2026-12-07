@@ -2,22 +2,56 @@ import { useMemo, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { ChevronIcon } from '../components/Icons';
 import { ApiError, api } from '../lib/api';
 import { formatProgramDate, useCurrentProgram } from '../lib/program';
-import type { Board, BoardAssignment, BoardPart, RunStats, RunWarning } from '../lib/types';
+import type { Board, BoardAssignment, BoardPart, Group, RunStats, RunWarning } from '../lib/types';
 
 const POOL_ID = 'pool';
+
+/** Restrict mouse drags to the primary button so middle-button autoscroll cannot drag chips. */
+class PrimaryMouseSensor extends MouseSensor {
+  static override activators: typeof MouseSensor.activators = [
+    {
+      eventName: 'onMouseDown',
+      handler: ({ nativeEvent: event }, { onActivation }) => {
+        if (event.button !== 0) return false;
+        onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
+
+/** Use the live viewport rect for the sticky roster so scrolling during a drag cannot shift its drop zone. */
+const boardCollisionDetection: CollisionDetection = (args) => {
+  const poolNode = args.droppableContainers.find((c) => c.id === POOL_ID)?.node.current;
+  if (!poolNode) return pointerWithin(args);
+  const rect = poolNode.getBoundingClientRect();
+  const droppableRects = new Map(args.droppableRects);
+  droppableRects.set(POOL_ID, {
+    top: rect.top,
+    bottom: rect.bottom,
+    left: rect.left,
+    right: rect.right,
+    width: rect.width,
+    height: rect.height,
+  });
+  return pointerWithin({ ...args, droppableRects });
+};
 
 interface DragData {
   assignmentId: string | null;
@@ -49,7 +83,7 @@ function MusicianChip({
       {...attributes}
       {...listeners}
       className={clsx(
-        'flex cursor-grab touch-none items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
+        'flex cursor-grab select-none items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
         isDragging ? 'opacity-30' : 'bg-white',
         locked ? 'border-amber-400' : 'border-slate-300',
       )}
@@ -153,7 +187,7 @@ function Pool({ board }: { board: Board }): JSX.Element {
     <div
       ref={setNodeRef}
       className={clsx(
-        'w-64 shrink-0 rounded-lg border p-3',
+        'sticky top-4 max-h-[calc(100vh-2rem)] w-64 shrink-0 self-start overflow-y-auto rounded-lg border p-3',
         isOver ? 'border-ink bg-slate-50' : 'border-slate-200 bg-slate-100',
       )}
     >
@@ -189,40 +223,80 @@ function uncoveredMusicians(board: Board, songId: string, parts: BoardPart[]): B
   );
 }
 
-function SongHeader({
+function SongPanel({
   title,
+  groupNames,
+  parts,
   uncovered,
+  expanded,
+  onToggle,
+  onLock,
+  onRemove,
 }: {
   title: string;
+  groupNames: string[];
+  parts: BoardPart[];
   uncovered: Board['roster'];
+  expanded: boolean;
+  onToggle(): void;
+  onLock(assignment: BoardAssignment): void;
+  onRemove(assignment: BoardAssignment): void;
 }): JSX.Element {
-  const [open, setOpen] = useState(false);
+  const filledParts = parts.filter((p) => p.assignments.length >= p.minPlayers).length;
+  const totalParts = parts.length;
+
   return (
-    <div className="relative mb-2 flex items-center gap-2">
-      <h2 className="truncate text-sm font-semibold">{title}</h2>
-      {uncovered.length > 0 ? (
-        <button
-          type="button"
-          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
-          title="Musicians in this song's groups with no part in it"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          ⚠ {uncovered.length} without a part
-        </button>
-      ) : (
-        <span className="text-xs text-emerald-700" title="Everyone in this song's groups has a part">
-          ✓ Everyone covered
-        </span>
-      )}
-      {open && uncovered.length > 0 ? (
-        <div className="absolute left-0 top-full z-10 mt-1 w-64 rounded-md border border-amber-300 bg-white p-3 shadow-lg">
-          <p className="mb-1 text-xs font-semibold text-amber-800">No part in {title}</p>
-          <ul className="max-h-60 space-y-0.5 overflow-y-auto text-sm">
-            {uncovered.map((m) => (
-              <li key={m.id}>{m.name}</li>
+    <div className="card p-0">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-champagne/20"
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 className="font-semibold text-charcoal">{title}</h2>
+          {groupNames.map((name) => (
+            <span key={name} className="rounded-full bg-teal/10 px-2 py-0.5 text-xs font-medium text-teal">
+              {name}
+            </span>
+          ))}
+          <span
+            className={clsx(
+              'badge',
+              filledParts < totalParts ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800',
+            )}
+          >
+            {filledParts}/{totalParts} filled
+          </span>
+          {uncovered.length > 0 ? (
+            <span
+              className="badge bg-amber-100 text-amber-800"
+              title="Musicians in this song's groups with no part in it"
+            >
+              ⚠ {uncovered.length} {uncovered.length === 1 ? 'musician' : 'musicians'} uncovered
+            </span>
+          ) : (
+            <span className="text-xs text-emerald-700" title="Everyone in this song's groups has a part">
+              ✓ Everyone covered
+            </span>
+          )}
+        </div>
+        <ChevronIcon className={clsx('h-4 w-4 shrink-0 text-slate-400 transition', expanded && 'rotate-180')} />
+      </button>
+
+      {expanded ? (
+        <div className="border-t border-slate-200 p-4">
+          {uncovered.length > 0 ? (
+            <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <span className="font-semibold">Uncovered in {title}:</span>{' '}
+              {uncovered.map((m) => m.name).join(', ')}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-4">
+            {parts.map((part) => (
+              <PartColumn key={part.id} part={part} onLock={onLock} onRemove={onRemove} />
             ))}
-          </ul>
+          </div>
         </div>
       ) : null}
     </div>
@@ -233,10 +307,20 @@ export function AssignmentBoardPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [dragging, setDragging] = useState<DragData | null>(null);
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const sensors = useSensors(
+    useSensor(PrimaryMouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+  );
 
   const { programs, program, setProgramId } = useCurrentProgram();
   const seasonId = program?.id ?? null;
+
+  const allGroups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
+  const programGroups = useMemo(
+    () => (allGroups.data ?? []).filter((g) => program?.groupIds.includes(g.id)),
+    [allGroups.data, program?.groupIds],
+  );
 
   const board = useQuery({
     queryKey: ['board', seasonId],
@@ -304,7 +388,10 @@ export function AssignmentBoardPage(): JSX.Element {
 
   const remove = useMutation({
     mutationFn: (assignmentId: string) => api(`/assignments/${assignmentId}`, { method: 'DELETE' }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      setNotice(null);
+    },
   });
 
   const lock = useMutation({
@@ -329,8 +416,34 @@ export function AssignmentBoardPage(): JSX.Element {
       bucket.push(part);
       map.set(part.songId, bucket);
     }
-    return [...map.entries()];
+    return [...map.entries()].sort(([, a], [, b]) =>
+      a[0]!.songTitle.localeCompare(b[0]!.songTitle),
+    );
   }, [board.data]);
+
+  const toggleSong = (songId: string): void => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(songId)) next.delete(songId);
+      else next.add(songId);
+      return next;
+    });
+  };
+
+  const groupNamesFor = (songId: string): string[] => {
+    const song = board.data?.songs.find((s) => s.id === songId);
+    const ids = song?.groupIds ?? [];
+    if (programGroups.length > 0) {
+      const matched = programGroups.filter((g) => ids.includes(g.id));
+      return matched.length === 0 || (programGroups.length > 1 && matched.length === programGroups.length)
+        ? ['All groups']
+        : matched.map((g) => g.name);
+    }
+    return (allGroups.data ?? []).filter((g) => ids.includes(g.id)).map((g) => g.name);
+  };
+
+  const allExpanded = grouped.every(([songId]) => !collapsedIds.has(songId));
+  const allCollapsed = grouped.length > 0 && grouped.every(([songId]) => collapsedIds.has(songId));
 
   function handleDragStart(event: DragStartEvent): void {
     setDragging((event.active.data.current as DragData | undefined) ?? null);
@@ -453,35 +566,57 @@ export function AssignmentBoardPage(): JSX.Element {
       {board.data ? (
         <DndContext
           sensors={sensors}
-          collisionDetection={pointerWithin}
+          collisionDetection={boardCollisionDetection}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
         >
-          <div className="flex gap-4 overflow-x-auto pb-4">
+          <div className="flex gap-4 pb-4">
             <Pool board={board.data} />
-            {grouped.map(([songId, parts]) => (
-              <div key={songId} className="shrink-0">
-                <SongHeader
-                  title={parts[0]!.songTitle}
-                  uncovered={uncoveredMusicians(board.data!, songId, parts)}
-                />
-                <div className="flex gap-4">
-                {parts.map((part) => (
-                  <PartColumn
-                    key={part.id}
-                    part={part}
-                    onLock={(assignment) =>
-                      lock.mutate({ assignmentId: assignment.id, locked: !assignment.locked })
-                    }
-                    onRemove={(assignment) => remove.mutate(assignment.id)}
-                  />
-                ))}
+            <div className="min-w-0 flex-1 space-y-3">
+              {grouped.length > 0 ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    {grouped.length} {grouped.length === 1 ? 'song' : 'songs'} (sorted A–Z)
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary px-2.5 py-1 text-xs"
+                      disabled={allExpanded}
+                      onClick={() => setCollapsedIds(new Set())}
+                    >
+                      Expand all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary px-2.5 py-1 text-xs"
+                      disabled={allCollapsed}
+                      onClick={() => setCollapsedIds(new Set(grouped.map(([id]) => id)))}
+                    >
+                      Collapse all
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
-            {board.data.parts.length === 0 ? (
-              <p className="hint self-center">Add songs and parts first.</p>
-            ) : null}
+              ) : null}
+              {grouped.map(([songId, parts]) => (
+                <SongPanel
+                  key={songId}
+                  title={parts[0]!.songTitle}
+                  groupNames={groupNamesFor(songId)}
+                  parts={parts}
+                  uncovered={uncoveredMusicians(board.data!, songId, parts)}
+                  expanded={!collapsedIds.has(songId)}
+                  onToggle={() => toggleSong(songId)}
+                  onLock={(assignment) =>
+                    lock.mutate({ assignmentId: assignment.id, locked: !assignment.locked })
+                  }
+                  onRemove={(assignment) => remove.mutate(assignment.id)}
+                />
+              ))}
+              {board.data.parts.length === 0 ? (
+                <p className="hint py-4">Add songs and parts first.</p>
+              ) : null}
+            </div>
           </div>
           <DragOverlay>
             {dragging ? (

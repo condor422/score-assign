@@ -135,10 +135,18 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         ],
       },
       {
+        heading: 'Board layout',
+        body: [
+          'The roster stays pinned on the left while you scroll through songs, showing how many parts each musician holds.',
+          'Songs are listed alphabetically in collapsible panels. Click a song header to open or close it, or use "Expand all" and "Collapse all" above the list.',
+          'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways.',
+        ],
+      },
+      {
         heading: 'Adjusting by hand',
         body: [
-          'Drag a musician card to another part, or to Unassigned. You will see a warning if the move breaks a rule, such as the musician not playing that instrument or not being in the song\u2019s groups.',
-          'Lock an assignment to keep it through later runs.',
+          'Drag a musician from the pinned roster onto any part in an open song panel to add them, drag between parts to move them, or drop a card back onto the roster to remove it. Open a song panel before dropping a musician into it.',
+          'You will see a warning if a move breaks a rule, such as the musician not playing that instrument or not being in the song\u2019s groups. Lock an assignment to keep it through later runs.',
         ],
       },
       {
