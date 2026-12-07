@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   pointerWithin,
   useDraggable,
   useDroppable,
@@ -68,7 +69,7 @@ function MusicianChip({
       {...attributes}
       {...listeners}
       className={clsx(
-        'flex cursor-grab touch-none items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
+        'flex cursor-grab select-none items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
         isDragging ? 'opacity-30' : 'bg-white',
         locked ? 'border-amber-400' : 'border-slate-300',
       )}
@@ -293,7 +294,10 @@ export function AssignmentBoardPage(): JSX.Element {
   const [dragging, setDragging] = useState<DragData | null>(null);
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
+  );
 
   const { programs, program, setProgramId } = useCurrentProgram();
   const seasonId = program?.id ?? null;
