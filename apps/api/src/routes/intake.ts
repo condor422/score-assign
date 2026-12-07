@@ -7,6 +7,7 @@ import { asyncRoute, forbidden, notFound, unauthorized } from '../middleware/err
 import { assertCapacity } from '../middleware/entitlements.js';
 import { registrationUpdateEmail, sendQuietly } from '../services/email.js';
 import { resolveGroupIds } from '../services/groups.js';
+import { alignGroupPreferences } from '../services/preferences.js';
 import { validateAndNormalize } from '../services/intakeNormalizer.js';
 import { createOpaqueToken, hashToken } from '../services/tokens.js';
 import type { IntakeResponseDoc, TenantModels } from '../models/tenant.js';
@@ -28,6 +29,9 @@ async function applyToMusician(
   const groupIds = normalized.groupIds
     ? await resolveGroupIds(db, normalized.groupIds.map(String))
     : undefined;
+  const groupPreferences = groupIds
+    ? alignGroupPreferences(groupIds, normalized.groupPreferences ?? [], normalized.instruments)
+    : undefined;
   return db.Musician.findOneAndUpdate(
     { _id: musicianId },
     {
@@ -39,7 +43,7 @@ async function applyToMusician(
         experienceLevel: normalized.experienceLevel,
         difficultyPreference: normalized.difficultyPreference,
         active: true,
-        ...(groupIds ? { groupIds } : {}),
+        ...(groupIds ? { groupIds, groupPreferences } : {}),
       },
       $addToSet: { sourceResponseIds: response._id },
     },
@@ -101,10 +105,21 @@ publicIntakeRouter.post(
 
     const [instruments, groups] = await Promise.all([
       db.Instrument.find({ active: true }).lean(),
-      db.Group.find({}, { _id: 1 }).lean(),
+      db.Group.find({}, { _id: 1, name: 1 }).lean(),
     ]);
-    const normalized = validateAndNormalize(form, body.answers, instruments, groups);
-    const groupIds = normalized.groupIds?.map((id) => new Types.ObjectId(id));
+    const validated = validateAndNormalize(form, body.answers, instruments, groups);
+    const groupIds = validated.groupIds?.map((id) => new Types.ObjectId(id));
+    const normalized = {
+      ...validated,
+      ...(validated.groupPreferences
+        ? {
+            groupPreferences: validated.groupPreferences.map((p) => ({
+              groupId: new Types.ObjectId(p.groupId),
+              instruments: p.instruments,
+            })),
+          }
+        : {}),
+    };
 
     const existingMusician = await db.Musician.findOne({ email: normalized.email });
     if (!existingMusician) {
@@ -165,6 +180,7 @@ publicIntakeRouter.post(
       experienceLevel: normalized.experienceLevel,
       difficultyPreference: normalized.difficultyPreference,
       groupIds: groupIds ?? [],
+      groupPreferences: normalized.groupPreferences ?? [],
       sourceResponseIds: [response._id],
     });
 

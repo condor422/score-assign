@@ -2,38 +2,39 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
+import { alignRankings, GroupRankings, type RankingsByGroup } from '../components/GroupRankings';
 import { InstrumentRanker } from '../components/InstrumentRanker';
+import { MusicianCard } from '../components/MusicianCard';
+import { useCurrentProgram } from '../lib/program';
 import type { Group, Instrument, Musician } from '../lib/types';
 
 export function MusiciansPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const emptyForm = { name: '', email: '', phone: '', ranked: [] as string[], groupIds: [] as string[] };
+  const emptyForm = {
+    name: '',
+    email: '',
+    phone: '',
+    ranked: [] as string[],
+    groupIds: [] as string[],
+    rankings: {} as RankingsByGroup,
+  };
   const [form, setForm] = useState(emptyForm);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const { program } = useCurrentProgram();
+  const musiciansKey = ['musicians', program?.id ?? null];
 
   const instruments = useQuery({
     queryKey: ['instruments'],
     queryFn: () => api<Instrument[]>('/instruments'),
   });
-  const musicians = useQuery({ queryKey: ['musicians'], queryFn: () => api<Musician[]>('/musicians') });
-  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
-
-  const setGroups = useMutation({
-    mutationFn: ({ id, groupIds }: { id: string; groupIds: string[] }) =>
-      api(`/musicians/${id}/groups`, { method: 'PUT', body: { groupIds } }),
-    // Run saves one at a time so the last click is the last write.
-    scope: { id: 'musician-groups' },
-    // Update the list right away so a second click builds on the first.
-    onMutate: ({ id, groupIds }) => {
-      queryClient.setQueryData<Musician[]>(['musicians'], (list) =>
-        list?.map((m) => (m.id === id ? { ...m, groupIds } : m)),
-      );
-    },
-    onSuccess: () => setError(null),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['musicians'] }),
-    onError: (caught) => setError(caught instanceof ApiError ? caught.message : 'Could not save groups'),
+  // Assigned-part counts are for the current program.
+  const musicians = useQuery({
+    queryKey: musiciansKey,
+    queryFn: () => api<Musician[]>(program ? `/musicians?seasonId=${program.id}` : '/musicians'),
   });
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
 
   const add = useMutation({
     mutationFn: () =>
@@ -43,8 +44,12 @@ export function MusiciansPage(): JSX.Element {
           name: form.name,
           email: form.email,
           ...(form.phone ? { phone: form.phone } : {}),
-          instruments: form.ranked.map((instrumentId, index) => ({ instrumentId, rank: index + 1 })),
+          instruments: form.groupIds.length > 0 ? [] : toRanking(form.ranked),
           groupIds: form.groupIds,
+          groupPreferences: form.groupIds.map((groupId) => ({
+            groupId,
+            instruments: toRanking(form.rankings[groupId] ?? []),
+          })),
         },
       }),
     onSuccess: () => {
@@ -58,8 +63,11 @@ export function MusiciansPage(): JSX.Element {
       setError(caught instanceof ApiError ? caught.message : 'Could not add that musician'),
   });
 
-  const nameFor = (id: string): string =>
-    instruments.data?.find((i) => i.id === id)?.name ?? 'Unknown';
+  const selectedGroups = (groups.data ?? []).filter((g) => form.groupIds.includes(g.id));
+  const canSave =
+    selectedGroups.length > 0
+      ? selectedGroups.every((g) => (form.rankings[g.id] ?? []).length > 0)
+      : form.ranked.length > 0;
 
   return (
     <div className="space-y-6">
@@ -127,89 +135,62 @@ export function MusiciansPage(): JSX.Element {
               />
             </div>
           </div>
-          <div>
-            <p className="label">Instruments, most preferred first</p>
-            <InstrumentRanker
-              instruments={instruments.data ?? []}
-              value={form.ranked}
-              onChange={(ranked) => setForm((prev) => ({ ...prev, ranked }))}
-            />
-          </div>
           {groups.data && groups.data.length > 0 ? (
             <div>
               <p className="label">Groups</p>
               <GroupPicker
                 groups={groups.data}
                 value={form.groupIds}
-                onChange={(groupIds) => setForm((prev) => ({ ...prev, groupIds }))}
+                onChange={(groupIds) =>
+                  setForm((prev) => ({ ...prev, groupIds, rankings: alignRankings(prev.rankings, groupIds, []) }))
+                }
               />
             </div>
           ) : null}
-          <button
-            className="btn-primary"
-            type="submit"
-            disabled={add.isPending || form.ranked.length === 0}
-          >
+          <div>
+            <p className="label">
+              {selectedGroups.length > 0 ? 'Instruments for each group' : 'Instruments, most preferred first'}
+            </p>
+            {selectedGroups.length > 0 ? (
+              <GroupRankings
+                groups={selectedGroups}
+                instruments={instruments.data ?? []}
+                value={form.rankings}
+                onChange={(rankings) => setForm((prev) => ({ ...prev, rankings }))}
+              />
+            ) : (
+              <InstrumentRanker
+                instruments={instruments.data ?? []}
+                value={form.ranked}
+                onChange={(ranked) => setForm((prev) => ({ ...prev, ranked }))}
+              />
+            )}
+          </div>
+          <button className="btn-primary" type="submit" disabled={add.isPending || !canSave}>
             Save musician
           </button>
         </form>
       ) : null}
 
-      <div className="card">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-slate-500">
-              <tr>
-                <th className="py-2">Name</th>
-                <th className="py-2">Contact</th>
-                <th className="py-2">Instruments (in order)</th>
-                <th className="py-2">Groups</th>
-                <th className="py-2">Doubling</th>
-                <th className="py-2">Experience</th>
-              </tr>
-            </thead>
-            <tbody>
-              {musicians.data?.map((musician) => (
-                <tr key={musician.id} className="border-t border-slate-100">
-                  <td className="py-2">{musician.name}</td>
-                  <td className="py-2 text-slate-600">
-                    {musician.email}
-                    {musician.phone ? <span className="block text-xs">{musician.phone}</span> : null}
-                  </td>
-                  <td className="py-2">
-                    {[...musician.instruments]
-                      .sort((a, b) => a.rank - b.rank)
-                      .map((preference) => nameFor(preference.instrumentId))
-                      .join(' → ')}
-                  </td>
-                  <td className="py-2">
-                    {groups.data && groups.data.length > 0 ? (
-                      <GroupPicker
-                        groups={groups.data}
-                        value={musician.groupIds}
-                        onChange={(groupIds) => setGroups.mutate({ id: musician.id, groupIds })}
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-500">Add groups on the Program page</span>
-                    )}
-                  </td>
-                  <td className="py-2">
-                    {musician.willingToDouble === null ? '—' : musician.willingToDouble ? 'Yes' : 'No'}
-                  </td>
-                  <td className="py-2">{musician.experienceLevel ?? '—'}</td>
-                </tr>
-              ))}
-              {musicians.data?.length === 0 ? (
-                <tr>
-                  <td className="py-3 text-slate-500" colSpan={6}>
-                    No musicians yet — share your intake form link.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+      {musicians.data?.length === 0 ? (
+        <p className="card text-sm text-slate-500">No musicians yet — share your intake form link.</p>
+      ) : (
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {musicians.data?.map((musician) => (
+            <MusicianCard
+              key={musician.id}
+              musician={musician}
+              instruments={instruments.data ?? []}
+              groups={groups.data ?? []}
+              expanded={expandedId === musician.id}
+              onToggle={() => setExpandedId((id) => (id === musician.id ? null : musician.id))}
+              onSaved={() => void queryClient.invalidateQueries({ queryKey: ['musicians'] })}
+            />
+          ))}
         </div>
-      </div>
+      )}
     </div>
   );
 }
+
+const toRanking = (list: string[]) => list.map((instrumentId, index) => ({ instrumentId, rank: index + 1 }));

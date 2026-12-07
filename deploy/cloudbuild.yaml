@@ -14,6 +14,8 @@ substitutions:
   _ROOT_DOMAIN: scoreassign.com
   _RUN_SA: score-assign-run
   _EMAIL_FROM: no-reply@scoreassign.com
+  # Part PDFs; created by deploy/setup-storage.sh.
+  _GCS_BUCKET: scoreassign-part-pdfs
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/api:${SHORT_SHA}
@@ -76,8 +78,8 @@ steps:
       - --allow-unauthenticated
       - --min-instances=1
       - --ingress=internal-and-cloud-load-balancing
-      - --set-env-vars=NODE_ENV=production,APP_ROOT_DOMAIN=${_ROOT_DOMAIN},WEB_ORIGIN=https://${_ROOT_DOMAIN},BILLING_PROVIDER=stub,TRUST_PROXY_HOPS=2,EMAIL_PROVIDER=sendgrid,EMAIL_FROM=${_EMAIL_FROM}
-      - --set-secrets=MONGODB_URI=mongodb-uri:latest,JWT_ACCESS_SECRET=jwt-access-secret:latest,JWT_REFRESH_SECRET=jwt-refresh-secret:latest,SENDGRID_API_KEY=sendgrid-api-key:latest
+      - --set-env-vars=NODE_ENV=production,APP_ROOT_DOMAIN=${_ROOT_DOMAIN},WEB_ORIGIN=https://${_ROOT_DOMAIN},BILLING_PROVIDER=stub,TRUST_PROXY_HOPS=2,STORAGE_PROVIDER=gcs,GCS_BUCKET=${_GCS_BUCKET},EMAIL_PROVIDER=sendgrid,EMAIL_FROM=${_EMAIL_FROM}
+      - --set-secrets=MONGODB_URI=mongodb-uri:latest,JWT_ACCESS_SECRET=jwt-access-secret:latest,JWT_REFRESH_SECRET=jwt-refresh-secret:latest,GCS_CREDENTIALS_JSON=gcs-sa-key:latest,SENDGRID_API_KEY=sendgrid-api-key:latest
 
   - id: deploy-web
     name: gcr.io/google.com/cloudsdktool/cloud-sdk

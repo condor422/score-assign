@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
 import { ProgramSettings } from '../components/ProgramSettings';
+import { LibraryPicker } from '../components/LibraryPicker';
 import { SongCard } from '../components/SongCard';
 import { useCurrentProgram } from '../lib/program';
 import type { Board, BoardPart, Group, Instrument, Song } from '../lib/types';
@@ -115,6 +116,15 @@ export function ProgramPage(): JSX.Element {
         <div className="card text-sm text-slate-500">Create a program to start adding songs.</div>
       ) : (
       <>
+      <LibraryPicker
+        programId={program.id}
+        songs={songs.data ?? []}
+        groups={programGroups}
+        onAdded={(songId) => {
+          setExpandedSongId(songId);
+          refreshParts();
+        }}
+      />
       <div className="grid gap-4 md:grid-cols-2">
         <form
           className="card space-y-3"
@@ -289,6 +299,7 @@ export function ProgramPage(): JSX.Element {
             {songs.data?.map((song) => (
               <SongCard
                 key={song.id}
+                programId={program.id}
                 song={song}
                 parts={board.data?.parts.filter((p) => p.songId === song.id) ?? []}
                 instruments={instruments.data ?? []}
