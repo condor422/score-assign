@@ -49,8 +49,9 @@ export function CopyLinkButton({ url, label = 'Copy registration link' }: CopyLi
   };
 
   return (
-    <button type="button" className="btn-secondary" onClick={() => void handleClick()}>
-      {copied ? 'Copied!' : label}
+    <button type="button" className="btn-secondary inline-grid" onClick={() => void handleClick()}>
+      <span className={copied ? 'invisible [grid-area:1/1]' : '[grid-area:1/1]'}>{label}</span>
+      <span className={copied ? '[grid-area:1/1]' : 'invisible [grid-area:1/1]'}>Copied!</span>
     </button>
   );
 }
