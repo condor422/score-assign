@@ -2,21 +2,26 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
+import { GroupRankings, type RankingsByGroup } from '../components/GroupRankings';
 import { InstrumentRanker } from '../components/InstrumentRanker';
 import type { PublicForm, PublicFormField } from '../lib/types';
 
-type AnswerValue = string | string[] | boolean;
+/** Per-group instrument rankings are sent keyed by group id. */
+type AnswerValue = string | string[] | boolean | RankingsByGroup;
 
 function Field({
   field,
   instruments,
   value,
   onChange,
+  rankingGroups,
 }: {
   field: PublicFormField;
   instruments: PublicForm['instruments'];
   value: AnswerValue | undefined;
   onChange(next: AnswerValue): void;
+  /** When set, instruments are ranked separately for each of these groups. */
+  rankingGroups?: PublicForm['groups'];
 }): JSX.Element {
   const id = `field-${field.key}`;
 
@@ -28,7 +33,25 @@ function Field({
       </label>
       {field.helpText ? <p className="hint mb-1">{field.helpText}</p> : null}
 
-      {field.type === 'instrument_ranking' ? (
+      {field.type === 'instrument_ranking' && rankingGroups ? (
+        rankingGroups.length === 0 ? (
+          <p className="hint">Choose your groups first, then rank your instruments for each one.</p>
+        ) : (
+          <GroupRankings
+            groups={rankingGroups}
+            instruments={instruments}
+            value={
+              Array.isArray(value)
+                ? Object.fromEntries(rankingGroups.map((g) => [g.id, value as string[]]))
+                : value && typeof value === 'object'
+                  ? value
+                  : {}
+            }
+            onChange={onChange}
+          />
+        )
+      ) : null}
+      {field.type === 'instrument_ranking' && !rankingGroups ? (
         <InstrumentRanker
           instruments={instruments}
           value={Array.isArray(value) ? value : []}
@@ -145,6 +168,20 @@ export function PublicIntakePage(): JSX.Element {
   }
 
   const data = form.data!;
+  const visibleFields = data.form.fields.filter((field) => field.role !== 'groups' || data.groups.length > 0);
+  const groupsField = visibleFields.find((field) => field.role === 'groups');
+  const instrumentsField = visibleFields.find((field) => field.role === 'instruments');
+  // With groups to choose from, each chosen group gets its own ranking,
+  // shown right after the group choice.
+  const perGroup = Boolean(groupsField && instrumentsField);
+  const chosen = groupsField ? answers[groupsField.key] : undefined;
+  const selectedGroups = data.groups.filter((g) => Array.isArray(chosen) && chosen.includes(g.id));
+  const orderedFields =
+    perGroup && groupsField && instrumentsField
+      ? visibleFields.flatMap((field) =>
+          field === instrumentsField ? [] : field === groupsField ? [groupsField, instrumentsField] : [field],
+        )
+      : visibleFields;
 
   if (done) {
     return (
@@ -152,6 +189,10 @@ export function PublicIntakePage(): JSX.Element {
         <div className="card max-w-md text-center">
           <h1 className="text-lg font-semibold">You are registered</h1>
           <p className="mt-2 text-sm text-slate-600">{done}</p>
+          <p className="hint mt-3">
+            Already registered with this email? We have emailed you a link. Your changes take effect
+            once you open it.
+          </p>
         </div>
       </div>
     );
@@ -174,8 +215,7 @@ export function PublicIntakePage(): JSX.Element {
           submit.mutate(answers);
         }}
       >
-        {data.form.fields
-          .filter((field) => field.role !== 'groups' || data.groups.length > 0)
+        {orderedFields
           .map((field) =>
             field.role === 'groups'
               ? { ...field, type: 'checkbox' as const, options: data.groups.map((g) => ({ value: g.id, label: g.name })) }
@@ -188,6 +228,9 @@ export function PublicIntakePage(): JSX.Element {
             instruments={data.instruments}
             value={answers[field.key]}
             onChange={(next) => setAnswers((prev) => ({ ...prev, [field.key]: next }))}
+            {...(perGroup && field.role === 'instruments' && (selectedGroups.length > 0 || groupsField?.required)
+              ? { rankingGroups: selectedGroups }
+              : {})}
           />
         ))}
 

@@ -141,6 +141,7 @@ export interface IntakeResponseDoc {
     email: string;
     phone: string | null;
     instruments: InstrumentPreference[];
+    groupPreferences?: GroupPreferenceDoc[];
     willingToDouble: boolean | null;
     experienceLevel: ExperienceLevel | null;
     difficultyPreference: Difficulty | null;
@@ -149,13 +150,29 @@ export interface IntakeResponseDoc {
     groupIds?: Types.ObjectId[];
   };
   musicianId: Types.ObjectId | null;
-  status: 'new' | 'linked' | 'rejected' | 'withdrawn';
+  status: 'new' | 'pending' | 'linked' | 'rejected' | 'withdrawn';
+  /** Digest of the emailed link that confirms a `pending` update. */
+  confirmTokenHash: string | null;
+  confirmExpiresAt: Date | null;
 }
 
 const instrumentPreferenceSubSchema = new Schema<InstrumentPreference>(
   {
     instrumentId: { type: String, required: true },
     rank: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
+export interface GroupPreferenceDoc {
+  groupId: Types.ObjectId;
+  instruments: InstrumentPreference[];
+}
+
+const groupPreferenceSubSchema = new Schema<GroupPreferenceDoc>(
+  {
+    groupId: { type: Schema.Types.ObjectId, required: true },
+    instruments: { type: [instrumentPreferenceSubSchema], default: [] },
   },
   { _id: false },
 );
@@ -171,6 +188,7 @@ const intakeResponseSchema = new Schema<IntakeResponseDoc>({
     email: { type: String, required: true, lowercase: true },
     phone: { type: String, default: null },
     instruments: { type: [instrumentPreferenceSubSchema], default: [] },
+    groupPreferences: { type: [groupPreferenceSubSchema], default: undefined },
     willingToDouble: { type: Boolean, default: null },
     experienceLevel: { type: String, enum: experienceLevels, default: null },
     difficultyPreference: { type: String, enum: difficulties, default: null },
@@ -179,7 +197,10 @@ const intakeResponseSchema = new Schema<IntakeResponseDoc>({
   },
   musicianId: { type: Schema.Types.ObjectId, default: null },
   status: { type: String, enum: responseStatuses, default: 'new' },
+  confirmTokenHash: { type: String, default: null },
+  confirmExpiresAt: { type: Date, default: null },
 });
+intakeResponseSchema.index({ confirmTokenHash: 1 }, { sparse: true });
 intakeResponseSchema.index({ formId: 1, submittedAt: -1 });
 intakeResponseSchema.index({ 'normalized.email': 1 });
 
@@ -188,7 +209,10 @@ export interface MusicianDoc {
   name: string;
   email: string;
   phone: string | null;
+  /** Ranking for groups without their own, and for workspaces without groups. */
   instruments: InstrumentPreference[];
+  /** The musician's ranking within each group they play in. */
+  groupPreferences: GroupPreferenceDoc[];
   willingToDouble: boolean | null;
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
@@ -206,6 +230,7 @@ const musicianSchema = new Schema<MusicianDoc>(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     phone: { type: String, default: null },
     instruments: { type: [instrumentPreferenceSubSchema], default: [] },
+    groupPreferences: { type: [groupPreferenceSubSchema], default: [] },
     willingToDouble: { type: Boolean, default: null },
     experienceLevel: { type: String, enum: experienceLevels, default: null },
     difficultyPreference: { type: String, enum: difficulties, default: null },
@@ -227,6 +252,8 @@ export interface SongDoc {
   notes: string | null;
   /** Empty means every group in the program plays it. */
   groupIds: Types.ObjectId[];
+  /** The workspace library song this program copy was made from. */
+  librarySongId: Types.ObjectId | null;
 }
 
 const songSchema = new Schema<SongDoc>({
@@ -237,7 +264,85 @@ const songSchema = new Schema<SongDoc>({
   order: { type: Number, default: 0 },
   notes: { type: String, default: null },
   groupIds: { type: [Schema.Types.ObjectId], default: [] },
+  librarySongId: { type: Schema.Types.ObjectId, default: null, index: true },
 });
+
+export interface LibraryPartDoc {
+  instrumentId: Types.ObjectId;
+  partNumber: number;
+  difficulty: Difficulty;
+  minPlayers: number;
+  maxPlayers: number;
+  notes: string | null;
+}
+
+/**
+ * A song in the workspace library. Programs copy its parts when they add it,
+ * so per-program changes never reach the library. Its PDFs live in SongFile.
+ */
+export interface LibrarySongDoc {
+  _id: Types.ObjectId;
+  title: string;
+  composer: string | null;
+  arranger: string | null;
+  notes: string | null;
+  parts: LibraryPartDoc[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const libraryPartSubSchema = new Schema<LibraryPartDoc>(
+  {
+    instrumentId: { type: Schema.Types.ObjectId, required: true },
+    partNumber: { type: Number, required: true },
+    difficulty: { type: String, enum: difficulties, default: 'moderate' },
+    minPlayers: { type: Number, default: 1 },
+    maxPlayers: { type: Number, default: 1 },
+    notes: { type: String, default: null },
+  },
+  { _id: false },
+);
+
+const librarySongSchema = new Schema<LibrarySongDoc>(
+  {
+    title: { type: String, required: true, trim: true },
+    composer: { type: String, default: null },
+    arranger: { type: String, default: null },
+    notes: { type: String, default: null },
+    parts: { type: [libraryPartSubSchema], default: [] },
+  },
+  { timestamps: true },
+);
+librarySongSchema.index({ title: 1 }, { collation: { locale: 'en', strength: 2 } });
+
+/** One uploaded PDF for one part of a library song; a part may have several. */
+export interface SongFileDoc {
+  _id: Types.ObjectId;
+  librarySongId: Types.ObjectId;
+  instrumentId: Types.ObjectId;
+  partNumber: number;
+  objectKey: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  uploadedBy: string | null;
+  createdAt: Date;
+}
+
+const songFileSchema = new Schema<SongFileDoc>(
+  {
+    librarySongId: { type: Schema.Types.ObjectId, required: true },
+    instrumentId: { type: Schema.Types.ObjectId, required: true },
+    partNumber: { type: Number, required: true },
+    objectKey: { type: String, required: true, unique: true },
+    filename: { type: String, required: true },
+    contentType: { type: String, default: 'application/pdf' },
+    size: { type: Number, default: 0 },
+    uploadedBy: { type: String, default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+songFileSchema.index({ librarySongId: 1, instrumentId: 1, partNumber: 1 });
 
 export interface PartDoc {
   _id: Types.ObjectId;
@@ -386,6 +491,8 @@ export interface TenantModels {
   IntakeResponse: Model<IntakeResponseDoc>;
   Musician: Model<MusicianDoc>;
   Song: Model<SongDoc>;
+  LibrarySong: Model<LibrarySongDoc>;
+  SongFile: Model<SongFileDoc>;
   Part: Model<PartDoc>;
   AssignmentRun: Model<AssignmentRunDoc>;
   Assignment: Model<AssignmentDoc>;
@@ -411,6 +518,8 @@ export function tenantModels(connection: Connection): TenantModels {
     IntakeResponse: connection.model<IntakeResponseDoc>('IntakeResponse', intakeResponseSchema),
     Musician: connection.model<MusicianDoc>('Musician', musicianSchema),
     Song: connection.model<SongDoc>('Song', songSchema),
+    LibrarySong: connection.model<LibrarySongDoc>('LibrarySong', librarySongSchema),
+    SongFile: connection.model<SongFileDoc>('SongFile', songFileSchema),
     Part: connection.model<PartDoc>('Part', partSchema),
     AssignmentRun: connection.model<AssignmentRunDoc>('AssignmentRun', assignmentRunSchema),
     Assignment: connection.model<AssignmentDoc>('Assignment', assignmentSchema),

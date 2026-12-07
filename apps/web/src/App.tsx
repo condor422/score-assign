@@ -12,6 +12,7 @@ import { FormBuilderPage } from './pages/FormBuilderPage';
 import { BillingPage } from './pages/BillingPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
+import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
 
 export function App(): JSX.Element {
   const { session, loading } = useSession();
@@ -26,6 +27,12 @@ export function App(): JSX.Element {
       <Route path="/register/:formSlug" element={
           <>
             <PublicIntakePage />
+            <HelpButton topic="intake" />
+          </>
+        } />
+      <Route path="/confirm-registration" element={
+          <>
+            <ConfirmRegistrationPage />
             <HelpButton topic="intake" />
           </>
         } />

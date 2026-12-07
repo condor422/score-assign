@@ -1,4 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
 import type { Express } from 'express';
@@ -15,9 +18,15 @@ interface Session {
   slug: string;
 }
 
+// Each signup comes from its own client address so the suite stays under the
+// per-address auth rate limit.
+let clientCount = 0;
+const nextClientIp = (): string => `10.0.${Math.floor(++clientCount / 250)}.${clientCount % 250}`;
+
 async function signup(slug: string, name: string): Promise<Session> {
   const response = await request(app)
     .post('/api/v1/auth/signup')
+    .set('X-Forwarded-For', nextClientIp())
     .send({
       organizationName: name,
       slug,
@@ -26,6 +35,14 @@ async function signup(slug: string, name: string): Promise<Session> {
       password: 'SuperSecret123',
     })
     .expect(201);
+  return { accessToken: response.body.accessToken, slug };
+}
+
+async function signIn(slug: string): Promise<Session> {
+  const response = await request(app)
+    .post('/api/v1/auth/login')
+    .send({ email: `owner@${slug}.example.org`, password: 'SuperSecret123', tenantSlug: slug })
+    .expect(200);
   return { accessToken: response.body.accessToken, slug };
 }
 
@@ -38,6 +55,8 @@ beforeAll(async () => {
   process.env.TENANT_DB_PREFIX = 'test_tenant_';
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-value-1234567890';
   process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-value-1234567890';
+  process.env.STORAGE_PROVIDER = 'local';
+  process.env.LOCAL_STORAGE_DIR = mkdtempSync(path.join(tmpdir(), 'score-assign-uploads-'));
 
   const { connect } = await import('../src/db/connection.js');
   const { ensurePlatformCatalog } = await import('../src/services/provisioning.js');
@@ -228,6 +247,92 @@ describe('public intake', () => {
       .expect(200);
     // The verbatim answers are kept alongside the derived projection.
     expect(responses.body[0].answers.member_status).toBe('yes');
+  });
+
+  it('applies a repeat registration only after the musician confirms by email', async () => {
+    const publicForm = await request(app)
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'intake-co')
+      .expect(200);
+    const flute = publicForm.body.instruments.find((i: { name: string }) => i.name === 'C Flute');
+    const resubmit = (name: string) =>
+      request(app)
+        .post('/api/v1/public/forms/registration/responses')
+        .set('x-tenant-slug', 'intake-co')
+        .send({
+          answers: {
+            name,
+            email: 'ranked@example.org',
+            phone: '602-555-0123',
+            member_status: 'yes',
+            rehearsal_attendance: 'yes',
+            instruments: [flute.id],
+            doubling: 'yes',
+            experience: 'advanced',
+            difficulty: 'challenging',
+          },
+        });
+
+    const fresh = await request(app)
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'intake-co')
+      .send({
+        answers: {
+          name: 'Someone New',
+          email: 'new@example.org',
+          phone: '602-555-0123',
+          member_status: 'yes',
+          rehearsal_attendance: 'yes',
+          instruments: [flute.id],
+          doubling: 'yes',
+          experience: 'advanced',
+          difficulty: 'challenging',
+        },
+      })
+      .expect(201);
+    const impostor = await resubmit('Impostor').expect(201);
+    // The same reply either way, so the form cannot reveal who is registered.
+    expect(impostor.body).toEqual(fresh.body);
+
+    const session = await signIn('intake-co');
+    const named = async () =>
+      (await request(app).get('/api/v1/musicians').set(auth(session)).expect(200)).body.find(
+        (m: { email: string }) => m.email === 'ranked@example.org',
+      );
+    expect((await named()).name).toBe('Ranked Player');
+    expect((await named()).instruments).toHaveLength(2);
+
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'intake-co' });
+    const db = getTenantModels(tenant!.dbName);
+    const pending = await db.IntakeResponse.findOne({ status: 'pending' });
+    expect(pending?.confirmTokenHash).toBeTruthy();
+    const { token, hash } = createOpaqueToken();
+    pending!.confirmTokenHash = hash;
+    await pending!.save();
+
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token: 'not-the-right-token' })
+      .expect(401);
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(200);
+    expect((await named()).name).toBe('Impostor');
+    expect((await named()).instruments).toEqual([{ instrumentId: flute.id, rank: 1 }]);
+
+    // Each link works once.
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(401);
   });
 
   it('rejects a submission missing a required answer', async () => {
@@ -930,6 +1035,7 @@ describe('idle sessions', () => {
     };
     const response = await request(app)
       .post('/api/v1/auth/signup')
+      .set('X-Forwarded-For', nextClientIp())
       .send({
         organizationName: 'Idle Co',
         slug: 'idle-co',
@@ -1018,3 +1124,243 @@ describe('idle sessions', () => {
   });
 });
 
+
+describe('song library', () => {
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+
+  async function setup(slug: string) {
+    const session = await signup(slug, `${slug} Co`);
+    const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const instruments = (await api('get', '/instruments').expect(200)).body as { id: string; name: string }[];
+    const flute = instruments.find((i) => i.name === 'C Flute')!.id;
+    const alto = instruments.find((i) => i.name === 'Alto Flute')!.id;
+    const library = await api('post', '/library/songs')
+      .send({
+        title: 'Sleigh Ride',
+        composer: 'Anderson',
+        parts: [
+          { instrumentId: flute, partNumber: 1, difficulty: 'challenging' },
+          { instrumentId: flute, partNumber: 2 },
+          { instrumentId: alto, partNumber: 1, minPlayers: 1, maxPlayers: 2 },
+        ],
+      })
+      .expect(201);
+    const seasonId = (await api('post', '/seasons').send({ name: 'Winter', concertDate: '2026-12-20' }).expect(201))
+      .body.id;
+    return { session, api, flute, alto, librarySongId: library.body.id as string, seasonId: seasonId as string };
+  }
+
+  it('copies library parts into a program song that can change on its own', async () => {
+    const { api, flute, librarySongId, seasonId } = await setup('library-copy');
+    const added = await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201);
+    expect(added.body).toMatchObject({ title: 'Sleigh Ride', librarySongId, partsCopied: 3 });
+
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const parts = board.body.parts.filter((p: { songId: string }) => p.songId === added.body.id);
+    expect(parts).toHaveLength(3);
+    const flute1 = parts.find((p: { instrumentId: string; partNumber: number }) => p.instrumentId === flute && p.partNumber === 1);
+    expect(flute1.difficulty).toBe('challenging');
+
+    // Tweaking the program copy leaves the library untouched.
+    await api('patch', `/parts/${flute1.id}`).send({ difficulty: 'easier' }).expect(200);
+    const library = await api('get', `/library/songs/${librarySongId}`).expect(200);
+    expect(library.body.parts[0].difficulty).toBe('challenging');
+    expect(library.body.usedBy).toBe(1);
+
+    // A second program gets a fresh copy of the library parts.
+    const other = (await api('post', '/seasons').send({ name: 'Spring', concertDate: '2027-04-01' }).expect(201)).body.id;
+    await api('post', `/seasons/${other}/songs`).send({ librarySongId }).expect(201);
+    const otherBoard = await api('get', `/seasons/${other}/board`).expect(200);
+    expect(otherBoard.body.parts.map((p: { difficulty: string }) => p.difficulty)).toContain('challenging');
+
+    await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId: '000000000000000000000000' }).expect(404);
+    // Songs created by hand still get a library entry to hold their PDFs.
+    const manual = await api('post', `/seasons/${seasonId}/songs`).send({ title: 'Hand Made' }).expect(201);
+    expect(manual.body.librarySongId).toBeTruthy();
+  });
+
+  it('removes a song from a program with its assignments and keeps the library song and PDFs', async () => {
+    const { api, flute, librarySongId, seasonId } = await setup('library-remove');
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=1`)
+      .attach('file', PDF, { filename: 'flute1.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    const song = (await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201)).body.id;
+    const keep = (await api('post', `/seasons/${seasonId}/songs`).send({ title: 'Keep Me' }).expect(201)).body.id;
+    await api('post', `/seasons/${seasonId}/parts/bulk`).send({ songId: keep, instrumentId: flute, count: 1 }).expect(201);
+    const musician = await api('post', '/musicians')
+      .send({ name: 'Remy', email: 'remy@library-remove.example.org', instruments: [{ instrumentId: flute, rank: 1 }] })
+      .expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    for (const part of board.body.parts.filter((p: { instrumentId: string }) => p.instrumentId === flute)) {
+      await api('post', `/seasons/${seasonId}/assignments`).send({ partId: part.id, musicianId: musician.body.id }).expect(201);
+    }
+    const held = (b: { body: { parts: { assignments: unknown[] }[] } }) =>
+      b.body.parts.flatMap((p) => p.assignments).length;
+    const before = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    expect(held(before)).toBe(3);
+    // The musician stays in the roster with a count of the parts they hold.
+    expect(before.body.roster).toEqual([expect.objectContaining({ id: musician.body.id, assignedCount: 3 })]);
+
+    const removed = await api('delete', `/seasons/${seasonId}/songs/${song}`).expect(200);
+    expect(removed.body).toMatchObject({ partsDeleted: 3, assignmentsDeleted: 2 });
+
+    const after = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    expect(after.body.songs.map((s: { id: string }) => s.id)).toEqual([keep]);
+    expect(after.body.parts).toHaveLength(1);
+    expect(held(after)).toBe(1);
+    expect(after.body.roster[0].assignedCount).toBe(1);
+
+    const library = await api('get', `/library/songs/${librarySongId}`).expect(200);
+    expect(library.body.parts).toHaveLength(3);
+    expect((await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body).toHaveLength(1);
+    await api('delete', `/seasons/${seasonId}/songs/${song}`).expect(404);
+  });
+
+  it('validates PDF uploads and their part tags', async () => {
+    const { session, api, flute, alto, librarySongId, seasonId } = await setup('library-pdf');
+    const upload = (query: string, body: Buffer, contentType = 'application/pdf', filename = 'part.pdf') =>
+      api('post', `/library/songs/${librarySongId}/files?${query}`).attach('file', body, { filename, contentType });
+
+    // Tags must name an existing instrument and a part the song really has.
+    await upload(`partNumber=1`, PDF).expect(400);
+    await upload(`instrumentId=${flute}`, PDF).expect(400);
+    await upload(`instrumentId=${flute}&partNumber=0`, PDF).expect(400);
+    await upload(`instrumentId=000000000000000000000000&partNumber=1`, PDF).expect(400);
+    await upload(`instrumentId=not-an-id&partNumber=1`, PDF).expect(400);
+    await upload(`instrumentId=${alto}&partNumber=2`, PDF).expect(400);
+    // Only real PDFs: declared type and %PDF signature.
+    await upload(`instrumentId=${flute}&partNumber=1`, PDF, 'text/plain', 'part.txt').expect(400);
+    await upload(`instrumentId=${flute}&partNumber=1`, Buffer.from('MZ not a pdf'), 'application/pdf').expect(400);
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=1`)
+      .send({ not: 'multipart' })
+      .expect(400);
+
+    // A part may have several files.
+    const first = await upload(`instrumentId=${flute}&partNumber=1`, PDF, 'application/pdf', 'flute1-a.pdf').expect(201);
+    await upload(`instrumentId=${flute}&partNumber=1`, PDF, 'application/pdf', 'flute1-b.pdf').expect(201);
+    expect(first.body).toMatchObject({ instrumentId: flute, partNumber: 1, partLabel: '1st', size: PDF.length });
+
+    // A part added only to a program copy can be tagged too.
+    const song = (await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201)).body.id;
+    await api('post', `/seasons/${seasonId}/parts`).send({ songId: song, instrumentId: alto, partNumber: 2 }).expect(201);
+    await upload(`instrumentId=${alto}&partNumber=2`, PDF).expect(201);
+
+    const files = await api('get', `/library/songs/${librarySongId}/files`).expect(200);
+    expect(files.body).toHaveLength(3);
+    const download = await api('get', `/library/songs/${librarySongId}/files/${first.body.id}/download`)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(Buffer.compare(download.body as Buffer, PDF)).toBe(0);
+
+    await api('delete', `/library/songs/${librarySongId}/files/${first.body.id}`).expect(204);
+    expect((await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body).toHaveLength(2);
+    // The library song cannot go while a program still uses it.
+    await api('delete', `/library/songs/${librarySongId}`).expect(409);
+
+    // Part PDFs are for directors only.
+    const remaining = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string }[];
+    const { signAccessToken, verifyAccessToken } = await import('../src/services/tokens.js');
+    const { sub, email, tenantId, tenantSlug, isPlatformAdmin } = verifyAccessToken(session.accessToken);
+    const viewerToken = signAccessToken({ sub, email, tenantId, tenantSlug, isPlatformAdmin, role: 'viewer' });
+    const viewer = { accessToken: viewerToken, slug: 'library-pdf' };
+    await request(app).get(`/api/v1/library/songs/${librarySongId}/files`).set(auth(viewer)).expect(403);
+    await request(app)
+      .get(`/api/v1/library/songs/${librarySongId}/files/${remaining[0]!.id}/download`)
+      .set(auth(viewer))
+      .expect(403);
+  });
+
+  it('attaches the PDFs for each musician\'s parts when emailing parts', async () => {
+    const { api, flute, librarySongId, seasonId } = await setup('library-email');
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=2`)
+      .attach('file', PDF, { filename: 'flute2.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=1`)
+      .attach('file', PDF, { filename: 'flute1.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201);
+    const musician = await api('post', '/musicians')
+      .send({ name: 'Ella', email: 'ella@library-email.example.org', instruments: [{ instrumentId: flute, rank: 1 }] })
+      .expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const flute2 = board.body.parts.find((p: { instrumentId: string; partNumber: number }) => p.instrumentId === flute && p.partNumber === 2);
+    await api('post', `/seasons/${seasonId}/assignments`).send({ partId: flute2.id, musicianId: musician.body.id }).expect(201);
+
+    const { logger } = await import('../src/logger.js');
+    const spy = vi.spyOn(logger, 'info');
+    try {
+      await api('post', `/seasons/${seasonId}/notify`).send({}).expect(200);
+      const email = spy.mock.calls
+        .map(([payload]) => payload as { to?: string; attachments?: { filename: string; bytes: number }[] })
+        .find((payload) => payload?.to === 'ella@library-email.example.org');
+      expect(email?.attachments).toEqual([{ filename: 'flute2.pdf', bytes: PDF.length }]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('per-group instrument preferences', () => {
+  it('copies rankings to each group, keeps them apart, and migrates old records', async () => {
+    const session = await signup('group-prefs', 'Group Prefs');
+    const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const instruments = (await api('get', '/instruments').expect(200)).body as { id: string; name: string }[];
+    const flute = instruments.find((i) => i.name === 'C Flute')!.id;
+    const picc = instruments.find((i) => i.name === 'Piccolo')!.id;
+    const band = (await api('post', '/groups').send({ name: 'Band' }).expect(201)).body.id;
+    const choir = (await api('post', '/groups').send({ name: 'Choir' }).expect(201)).body.id;
+
+    const created = await api('post', '/musicians')
+      .send({
+        name: 'Gil',
+        email: 'gil@group-prefs.example.org',
+        instruments: [{ instrumentId: flute, rank: 1 }],
+        groupIds: [band],
+      })
+      .expect(201);
+    // Joining a group seeds its ranking from the musician's existing one.
+    await api('put', `/musicians/${created.body.id}/groups`).send({ groupIds: [band, choir] }).expect(200);
+    await api('put', `/musicians/${created.body.id}`)
+      .send({
+        name: 'Gil',
+        email: 'gil@group-prefs.example.org',
+        groupIds: [band, choir],
+        groupPreferences: [
+          { groupId: band, instruments: [{ instrumentId: flute, rank: 1 }] },
+          { groupId: choir, instruments: [{ instrumentId: picc, rank: 1 }, { instrumentId: flute, rank: 2 }] },
+        ],
+      })
+      .expect(200);
+    const musicians = (await api('get', '/musicians').expect(200)).body;
+    const gil = musicians.find((m: { name: string }) => m.name === 'Gil');
+    expect(gil.groupPreferences).toEqual([
+      { groupId: band, instruments: [{ instrumentId: flute, rank: 1 }] },
+      { groupId: choir, instruments: [{ instrumentId: picc, rank: 1 }, { instrumentId: flute, rank: 2 }] },
+    ]);
+    expect(gil.assignedCount).toBe(0);
+
+    // Migration: global rankings are copied into every group a musician belongs to.
+    const old = await api('post', '/musicians')
+      .send({ name: 'Old', email: 'old@group-prefs.example.org', instruments: [{ instrumentId: flute, rank: 1 }], groupIds: [band, choir] })
+      .expect(201);
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { migrateTenantData } = await import('../src/services/preferences.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'group-prefs' }).lean();
+    const db = getTenantModels(tenant!.dbName);
+    // Simulate a record written before per-group rankings existed.
+    await db.Musician.updateOne({ _id: old.body.id }, { $unset: { groupPreferences: 1 } });
+    await migrateTenantData(db);
+    const migrated = await db.Musician.findById(old.body.id).lean();
+    expect(migrated!.groupPreferences.map((g) => String(g.groupId))).toEqual([band, choir]);
+    expect(migrated!.groupPreferences.every((g) => g.instruments[0]!.instrumentId === flute)).toBe(true);
+  });
+});

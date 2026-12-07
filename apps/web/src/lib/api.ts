@@ -73,15 +73,50 @@ interface RequestOptions {
   token?: string | null;
 }
 
+function authHeaders(token: string | null): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const slug = tenantSlugFromHost();
+  if (slug) headers['x-tenant-slug'] = slug;
+  return headers;
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  const text = await response.text();
+  const payload = text ? (JSON.parse(text) as { error?: { code?: string; message?: string; details?: unknown } }) : null;
+  const error = payload?.error;
+  return new ApiError(response.status, error?.code ?? 'error', error?.message ?? 'Request failed', error?.details);
+}
+
+/** Sends one file as multipart/form-data. */
+export async function apiUpload<T>(path: string, file: File): Promise<T> {
+  const body = new FormData();
+  body.append('file', file);
+  const response = await fetch(`/api/v1${path}`, {
+    method: 'POST',
+    headers: authHeaders(accessToken),
+    credentials: 'include',
+    body,
+  });
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as T;
+}
+
+/** Fetches an authenticated file download. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await fetch(`/api/v1${path}`, { headers: authHeaders(accessToken), credentials: 'include' });
+  if (!response.ok) throw await failure(response);
+  return response.blob();
+}
+
 /** Routes that do not use the director session, so a 401 there says nothing about it. */
 const PUBLIC_PREFIXES = ['/auth/', '/musician-auth/', '/public/'];
 
 export async function api<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = options.token ?? accessToken;
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const slug = tenantSlugFromHost();
-  if (slug) headers['x-tenant-slug'] = slug;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...authHeaders(options.token ?? accessToken),
+  };
 
   const response = await fetch(`/api/v1${path}`, {
     method: options.method ?? 'GET',

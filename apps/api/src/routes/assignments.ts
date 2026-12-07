@@ -9,7 +9,9 @@ import {
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound } from '../middleware/errors.js';
 import { executeRun, revertRun, warningsForMove } from '../services/assignmentService.js';
-import { assignmentNoticeEmail, emailProvider } from '../services/email.js';
+import { assignmentNoticeEmail, emailProvider, type EmailAttachment } from '../services/email.js';
+import { songGroupIds } from '../services/groups.js';
+import { objectStorage } from '../services/storage.js';
 import { recordAudit } from '../services/audit.js';
 
 export const assignmentsRouter = Router();
@@ -24,7 +26,8 @@ assignmentsRouter.get(
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const seasonId = new Types.ObjectId(req.params.seasonId);
-    const [parts, songs, instruments, musicians, assignments, latestRun] = await Promise.all([
+    const [season, parts, songs, instruments, musicians, assignments, latestRun] = await Promise.all([
+      db.Season.findById(seasonId, { groupIds: 1 }).lean(),
       db.Part.find({ seasonId }).sort({ order: 1, partNumber: 1 }).lean(),
       db.Song.find({ seasonId }).sort({ order: 1 }).lean(),
       db.Instrument.find({}).lean(),
@@ -46,9 +49,19 @@ assignmentsRouter.get(
     }
 
     const assignedMusicianIds = new Set(assignments.map((a) => String(a.musicianId)));
+    const heldCount = new Map<string, number>();
+    for (const a of assignments) {
+      heldCount.set(String(a.musicianId), (heldCount.get(String(a.musicianId)) ?? 0) + 1);
+    }
 
     res.json({
-      songs: songs.map((s) => ({ id: String(s._id), title: s.title, order: s.order })),
+      // groupIds are the groups that play each song; empty means everyone.
+      songs: songs.map((s) => ({
+        id: String(s._id),
+        title: s.title,
+        order: s.order,
+        groupIds: season ? songGroupIds(s, season) : [],
+      })),
       instruments: instruments.map((i) => ({ id: String(i._id), name: i.name })),
       parts: parts.map((p) => ({
         id: String(p._id),
@@ -73,6 +86,13 @@ assignmentsRouter.get(
             confirmation: a.confirmation.status,
           };
         }),
+      })),
+      // Every active musician, always shown: a musician can hold many parts.
+      roster: musicians.map((m) => ({
+        id: String(m._id),
+        name: m.name,
+        groupIds: (m.groupIds ?? []).map(String),
+        assignedCount: heldCount.get(String(m._id)) ?? 0,
       })),
       unassigned: musicians
         .filter((m) => !assignedMusicianIds.has(String(m._id)))
@@ -277,11 +297,40 @@ assignmentsRouter.post(
     const songById = new Map(songs.map((s) => [String(s._id), s]));
     const instrumentById = new Map(instruments.map((i) => [String(i._id), i]));
     const mailer = emailProvider();
+    const storage = objectStorage();
+    const files = await db.SongFile.find({
+      librarySongId: { $in: songs.map((s) => s.librarySongId).filter(Boolean) },
+    })
+      .sort({ createdAt: 1 })
+      .lean();
+    const filesByPart = new Map<string, typeof files>();
+    for (const file of files) {
+      const key = `${String(file.librarySongId)}:${String(file.instrumentId)}:${file.partNumber}`;
+      filesByPart.set(key, [...(filesByPart.get(key) ?? []), file]);
+    }
+    // Each musician gets the PDFs tagged with the parts they hold.
+    const attachmentsFor = async (held: typeof assignments): Promise<EmailAttachment[]> => {
+      const result: EmailAttachment[] = [];
+      for (const a of held) {
+        const part = partById.get(String(a.partId));
+        const song = part ? songById.get(String(part.songId)) : undefined;
+        if (!part || !song?.librarySongId) continue;
+        const key = `${String(song.librarySongId)}:${String(part.instrumentId)}:${part.partNumber}`;
+        for (const file of filesByPart.get(key) ?? []) {
+          result.push({
+            filename: file.filename,
+            contentType: 'application/pdf',
+            content: await storage.read(file.objectKey),
+          });
+        }
+      }
+      return result;
+    };
 
     let sent = 0;
     for (const musician of musicians) {
-      const lines = assignments
-        .filter((a) => String(a.musicianId) === String(musician._id))
+      const held = assignments.filter((a) => String(a.musicianId) === String(musician._id));
+      const lines = held
         .map((a) => {
           const part = partById.get(String(a.partId));
           if (!part) return null;
@@ -297,6 +346,7 @@ assignmentsRouter.post(
           musicianName: musician.name,
           tenantName: tenant.name,
           lines,
+          attachments: await attachmentsFor(held),
         }),
       );
       sent += 1;

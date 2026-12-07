@@ -42,6 +42,46 @@ export interface Song {
   order: number;
   /** Empty means every group in the program. */
   groupIds?: string[];
+  /** The library song this program copy came from; it holds the PDFs. */
+  librarySongId?: string | null;
+}
+
+export interface LibraryPart {
+  instrumentId: string;
+  partNumber: number;
+  partLabel: string;
+  difficulty: 'easier' | 'moderate' | 'challenging';
+  minPlayers: number;
+  maxPlayers: number;
+}
+
+export interface LibrarySong {
+  id: string;
+  title: string;
+  composer: string | null;
+  parts: LibraryPart[];
+  /** Number of programs using this song. */
+  usedBy: number;
+}
+
+export interface SongFile {
+  id: string;
+  instrumentId: string;
+  partNumber: number;
+  partLabel: string;
+  filename: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface InstrumentRanking {
+  instrumentId: string;
+  rank: number;
+}
+
+export interface GroupPreference {
+  groupId: string;
+  instruments: InstrumentRanking[];
 }
 
 export interface BoardAssignment {
@@ -92,6 +132,8 @@ export interface Board {
   songs: Song[];
   instruments: Instrument[];
   parts: BoardPart[];
+  /** Every active musician, with how many parts they hold in this program. */
+  roster: { id: string; name: string; groupIds: string[]; assignedCount: number }[];
   unassigned: {
     id: string;
     name: string;
@@ -112,7 +154,10 @@ export interface Musician {
   name: string;
   email: string;
   phone: string | null;
-  instruments: { instrumentId: string; rank: number }[];
+  instruments: InstrumentRanking[];
+  groupPreferences: GroupPreference[];
+  /** Parts held in the program passed as `seasonId`, or in all programs. */
+  assignedCount: number;
   willingToDouble: boolean | null;
   experienceLevel: string | null;
   difficultyPreference: string | null;

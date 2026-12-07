@@ -77,6 +77,41 @@ export const songSchema = z.object({
   groupIds: groupIdsSchema.optional(),
 });
 
+/** Adds a workspace library song to a program, copying its parts. */
+export const songFromLibrarySchema = z.object({
+  librarySongId: z.string().min(1),
+  order: z.number().int().min(0).optional(),
+  groupIds: groupIdsSchema.optional(),
+});
+
+export const libraryPartSchema = z.object({
+  instrumentId: z.string().min(1),
+  partNumber: z.number().int().min(1).max(99),
+  difficulty: difficultySchema.default('moderate'),
+  minPlayers: z.number().int().min(1).max(50).default(1),
+  maxPlayers: z.number().int().min(1).max(50).default(1),
+  notes: z.string().max(1000).nullish(),
+});
+
+export const librarySongSchema = z.object({
+  title: z.string().min(1).max(200),
+  composer: z.string().max(200).nullish(),
+  arranger: z.string().max(200).nullish(),
+  notes: z.string().max(2000).nullish(),
+  parts: z.array(libraryPartSchema).max(200).default([]),
+});
+
+export const librarySongUpdateSchema = librarySongSchema.partial();
+
+/** Replaces a library song's parts with the parts of one program copy. */
+export const libraryPartsFromSongSchema = z.object({ fromSongId: z.string().min(1) });
+
+/** Tags an uploaded PDF with the part it belongs to. */
+export const songFileTagSchema = z.object({
+  instrumentId: z.string().min(1),
+  partNumber: z.coerce.number().int().min(1).max(99),
+});
+
 export const songUpdateSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   composer: z.string().max(200).nullable().optional(),
@@ -118,11 +153,20 @@ export const partsBulkSchema = z.object({
   maxPlayers: z.number().int().min(1).max(50).default(1),
 });
 
+/** One group's instrument ranking for a musician; rank 1 is most preferred. */
+export const groupPreferenceSchema = z.object({
+  groupId: z.string().min(1),
+  instruments: z.array(instrumentPreferenceSchema).min(1),
+});
+export type GroupPreference = z.infer<typeof groupPreferenceSchema>;
+
 export const musicianSchema = z.object({
   name: z.string().min(1).max(120),
   email: emailSchema,
   phone: phoneSchema.optional(),
-  instruments: z.array(instrumentPreferenceSchema).min(1),
+  /** Ranking for groups without their own; derived from `groupPreferences` when omitted. */
+  instruments: z.array(instrumentPreferenceSchema).default([]),
+  groupPreferences: z.array(groupPreferenceSchema).max(50).optional(),
   willingToDouble: z.boolean().nullable().default(null),
   experienceLevel: experienceLevelSchema.nullable().default(null),
   difficultyPreference: difficultySchema.nullable().default(null),

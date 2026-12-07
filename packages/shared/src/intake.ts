@@ -90,6 +90,28 @@ export const instrumentPreferenceSchema = z.object({
 export type InstrumentPreference = z.infer<typeof instrumentPreferenceSchema>;
 
 /**
+ * One ranking from several per-group rankings: each group's choices in group
+ * order, first appearance wins. Used where a single ranking is still needed.
+ */
+export function mergeGroupRankings(
+  groups: { instruments: InstrumentPreference[] }[],
+): InstrumentPreference[] {
+  const seen = new Set<string>();
+  const merged: InstrumentPreference[] = [];
+  const byRank = groups.map((g) => [...g.instruments].sort((a, b) => a.rank - b.rank));
+  const depth = Math.max(0, ...byRank.map((g) => g.length));
+  for (let i = 0; i < depth; i += 1) {
+    for (const ranking of byRank) {
+      const entry = ranking[i];
+      if (!entry || seen.has(entry.instrumentId)) continue;
+      seen.add(entry.instrumentId);
+      merged.push({ instrumentId: entry.instrumentId, rank: merged.length + 1 });
+    }
+  }
+  return merged;
+}
+
+/**
  * Public submissions arrive as an untyped answer map keyed by field key; the
  * API validates it against the form definition at request time (see
  * validateSubmission) because the shape is only knowable per form.
@@ -106,6 +128,9 @@ export const normalizedResponseSchema = z.object({
   email: emailSchema,
   phone: phoneSchema.optional(),
   instruments: z.array(instrumentPreferenceSchema).min(1),
+  groupPreferences: z
+    .array(z.object({ groupId: z.string().min(1), instruments: z.array(instrumentPreferenceSchema).min(1) }))
+    .optional(),
   willingToDouble: z.boolean().nullable().default(null),
   experienceLevel: experienceLevelSchema.nullable().default(null),
   difficultyPreference: difficultySchema.nullable().default(null),
@@ -113,5 +138,6 @@ export const normalizedResponseSchema = z.object({
 });
 export type NormalizedResponse = z.infer<typeof normalizedResponseSchema>;
 
-export const responseStatuses = ['new', 'linked', 'rejected', 'withdrawn'] as const;
+/** `pending`: changes to an existing musician, waiting for them to confirm by email. */
+export const responseStatuses = ['new', 'pending', 'linked', 'rejected', 'withdrawn'] as const;
 export const responseStatusSchema = z.enum(responseStatuses);

@@ -21,6 +21,11 @@ export interface EngineMusician {
   maxAssignments?: number;
   /** Groups the musician plays in. */
   groupIds?: string[];
+  /**
+   * Rankings the musician gave for each group. A part is scored with the
+   * ranking for the group playing it; `preferences` covers groups without one.
+   */
+  groupPreferences?: { groupId: string; preferences: { instrumentId: string; rank: number }[] }[];
 }
 
 export interface EnginePart {
@@ -117,7 +122,10 @@ export interface AssignmentRunResult {
 
 export interface MusicianState {
   musician: EngineMusician;
+  /** Fallback ranking, used for groups the musician gave no ranking for. */
   rankByInstrument: Map<string, number>;
+  /** groupId -> instrumentId -> rank. */
+  rankByGroup: Map<string, Map<string, number>>;
   assignedPartIds: Set<string>;
   instrumentsPlayed: Set<string>;
   /** Parts held per workload group (see `loadGroups`). */
@@ -136,6 +144,28 @@ function loadGroups(state: MusicianState, part: EnginePart): string[] {
   const mine = new Set(state.musician.groupIds ?? []);
   const shared = part.groupIds.filter((g) => mine.has(g));
   return shared.length > 0 ? shared : [ANY_GROUP];
+}
+
+/**
+ * The musician's rank for a part's instrument, read from the ranking for the
+ * group the part is played for. For a song shared by several of the musician's
+ * groups, that is the group currently being balanced: the one where the
+ * musician carries the most parts (ties go to the song's group order). The
+ * other shared groups are consulted only if that group does not list the
+ * instrument. Undefined means the musician does not play it for this part.
+ */
+export function rankFor(state: MusicianState, part: EnginePart): number | undefined {
+  const groups = loadGroups(state, part).filter((g) => state.rankByGroup.has(g));
+  if (groups.length === 0) return state.rankByInstrument.get(part.instrumentId);
+  const balancing = groups.reduce((best, g) =>
+    (state.loadByGroup.get(g) ?? 0) > (state.loadByGroup.get(best) ?? 0) ? g : best,
+  );
+  const primary = state.rankByGroup.get(balancing)!.get(part.instrumentId);
+  if (primary !== undefined) return primary;
+  const others = groups
+    .map((g) => state.rankByGroup.get(g)!.get(part.instrumentId))
+    .filter((r): r is number => r !== undefined);
+  return others.length > 0 ? Math.min(...others) : undefined;
 }
 
 /** The musician's busiest workload among the groups this part counts toward. */
@@ -163,6 +193,12 @@ function buildState(musicians: EngineMusician[]): Map<string, MusicianState> {
     states.set(musician.id, {
       musician,
       rankByInstrument: new Map(musician.preferences.map((p) => [p.instrumentId, p.rank])),
+      rankByGroup: new Map(
+        (musician.groupPreferences ?? []).map((g) => [
+          g.groupId,
+          new Map(g.preferences.map((p) => [p.instrumentId, p.rank])),
+        ]),
+      ),
       assignedPartIds: new Set(),
       instrumentsPlayed: new Set(),
       loadByGroup: new Map(),
@@ -180,7 +216,7 @@ function maxAssignmentsFor(state: MusicianState, fallback: number): number {
  * constraints; everything softer is expressed through the score instead.
  */
 function isEligible(state: MusicianState, part: EnginePart, defaultMax: number): boolean {
-  if (!state.rankByInstrument.has(part.instrumentId)) return false;
+  if (rankFor(state, part) === undefined) return false;
   if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) return false;
   if (state.assignedPartIds.has(part.id)) return false;
   if (groupLoad(state, part) >= maxAssignmentsFor(state, defaultMax)) return false;
@@ -200,7 +236,7 @@ export function scoreCandidate(
   part: EnginePart,
   weights: AssignmentWeights,
 ): number {
-  const rank = state.rankByInstrument.get(part.instrumentId);
+  const rank = rankFor(state, part);
   if (rank === undefined) return Number.NEGATIVE_INFINITY;
 
   // Rank 1 scores full preference weight and each step down decays.
@@ -266,7 +302,7 @@ export function runAssignment(
   const candidateCount = (part: EnginePart): number => {
     let count = 0;
     for (const state of states.values()) {
-      if (!state.rankByInstrument.has(part.instrumentId)) continue;
+      if (rankFor(state, part) === undefined) continue;
       if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) continue;
       count += 1;
     }
@@ -442,11 +478,13 @@ function buildStats(
   const loads = [...states.values()].map((s) => s.assignedPartIds.size);
   const assigned = loads.filter((l) => l > 0).length;
   const partsFilled = parts.filter((p) => (partLoad.get(p.id) ?? 0) >= p.minPlayers).length;
+  const partById = new Map(parts.map((p) => [p.id, p]));
 
   let topPreference = 0;
   for (const assignment of assignments) {
     const state = states.get(assignment.musicianId);
-    if (state?.rankByInstrument.get(assignment.instrumentId) === 1) topPreference += 1;
+    const part = partById.get(assignment.partId);
+    if (state && part && rankFor(state, part) === 1) topPreference += 1;
   }
 
   return {
@@ -477,7 +515,8 @@ export function validateManualMove(
   currentAssignments: EngineAssignment[],
 ): AssignmentWarning[] {
   const warnings: AssignmentWarning[] = [];
-  const plays = musician.preferences.some((p) => p.instrumentId === part.instrumentId);
+  const [state] = buildState([musician]).values();
+  const plays = rankFor(state!, part) !== undefined;
   if (!plays) {
     warnings.push({
       code: 'instrument_mismatch',
