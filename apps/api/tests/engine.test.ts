@@ -312,3 +312,65 @@ describe('validateManualMove', () => {
     expect(warnings).toEqual([]);
   });
 });
+
+describe('per-group instrument preferences', () => {
+  const ranking = (...ids: string[]) => ids.map((instrumentId, i) => ({ instrumentId, rank: i + 1 }));
+  // Kim wants flute in the band but piccolo in the choir; Joe wants flute everywhere,
+  // but as a second choice only.
+  const kim = musician('kim', [PICC, FLUTE], {
+    groupIds: ['band', 'choir'],
+    groupPreferences: [
+      { groupId: 'band', preferences: ranking(FLUTE, PICC) },
+      { groupId: 'choir', preferences: ranking(PICC, FLUTE) },
+    ],
+  });
+  const joe = musician('joe', [ALTO, FLUTE], { groupIds: ['band', 'choir'] });
+
+  it('scores a part with the ranking for the group playing the song', () => {
+    const band = runAssignment([kim, joe], [part('flute', FLUTE, 1, { groupIds: ['band'] })]);
+    expect(band.assignments.map((a) => a.musicianId)).toEqual(['kim']);
+    const choir = runAssignment([kim, joe], [part('flute', FLUTE, 1, { groupIds: ['choir'] })]);
+    expect(choir.assignments.map((a) => a.musicianId)).toEqual(['joe']);
+  });
+
+  it('does not place a musician on an instrument missing from that group ranking', () => {
+    const lee = musician('lee', [PICC, FLUTE], {
+      groupIds: ['band'],
+      groupPreferences: [{ groupId: 'band', preferences: ranking(FLUTE) }],
+    });
+    const result = runAssignment([lee], [part('p', PICC, 1, { groupIds: ['band'] })]);
+    expect(result.assignments).toHaveLength(0);
+  });
+
+  it('falls back to the global ranking for groups without their own', () => {
+    const ana = musician('ana', [ALTO], { groupIds: ['band'] });
+    const result = runAssignment([ana], [part('a', ALTO, 1, { groupIds: ['band'] })]);
+    expect(result.assignments.map((a) => a.musicianId)).toEqual(['ana']);
+  });
+
+  it('uses the group currently being balanced on a combined song', () => {
+    const combined = part('flute', FLUTE, 1, { songId: 's2', groupIds: ['choir', 'band'] });
+    // Kim's busiest group is the choir (piccolo first, flute second): Joe ties on rank and wins on load.
+    const choirBusy = [
+      { partId: 'c1', musicianId: 'kim', instrumentId: PICC, locked: true },
+    ];
+    const extra = [part('c1', PICC, 1, { songId: 's1', groupIds: ['choir'] })];
+    const weights = { weights: { load: 1, secondInstrument: 0 } };
+    const fromChoir = runAssignment([kim, joe], [...extra, combined], choirBusy, weights);
+    expect(fromChoir.assignments.find((a) => a.partId === 'flute')?.musicianId).toBe('joe');
+    // Busiest in the band (flute first): Kim's first choice wins.
+    const bandBusy = [{ partId: 'b1', musicianId: 'kim', instrumentId: PICC, locked: true }];
+    const bandExtra = [part('b1', PICC, 1, { songId: 's1', groupIds: ['band'] })];
+    const fromBand = runAssignment([kim, joe], [...bandExtra, combined], bandBusy, weights);
+    expect(fromBand.assignments.find((a) => a.partId === 'flute')?.musicianId).toBe('kim');
+  });
+
+  it('validates manual moves against the group ranking', () => {
+    const lee = musician('lee', [PICC], {
+      groupIds: ['band'],
+      groupPreferences: [{ groupId: 'band', preferences: ranking(FLUTE) }],
+    });
+    const warnings = validateManualMove(lee, part('p', PICC, 1, { groupIds: ['band'] }), []);
+    expect(warnings.map((w) => w.code)).toContain('instrument_mismatch');
+  });
+});

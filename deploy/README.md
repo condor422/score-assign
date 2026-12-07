@@ -46,6 +46,39 @@ for s in mongodb-uri jwt-access-secret jwt-refresh-secret; do
 done
 ```
 
+### Part PDF storage (Cloud Storage)
+
+Song part PDFs are stored in a private Cloud Storage bucket, written by a
+dedicated service account that has `roles/storage.objectAdmin` on that bucket
+only. Its key is kept in Secret Manager as `gcs-sa-key`, and the API reads it from
+`GCS_CREDENTIALS_JSON`. Run this once, **before** deploying a build that uses
+PDFs, because the deploy step mounts that secret:
+
+```bash
+PROJECT_ID=scoreassign REGION=us-west1 ./deploy/setup-storage.sh
+```
+
+The script is idempotent. The account that runs it needs Storage Admin,
+Service Account Admin, Service Account Key Admin (or Owner), Project IAM Admin
+and Secret Manager Admin. It:
+
+1. creates `gs://scoreassign-part-pdfs` (uniform access, public access prevention);
+2. creates `score-assign-storage@…` and grants it `roles/storage.objectAdmin` on the bucket;
+3. creates a JSON key for it and stores it as the `gcs-sa-key` secret;
+4. lets the runtime account (`score-assign-run`) read that secret.
+
+The bucket name lives in `_GCS_BUCKET` in `cloudbuild.yaml`. API settings:
+
+| Variable | Meaning |
+| --- | --- |
+| `STORAGE_PROVIDER` | `gcs` in production (required); `local` writes under `LOCAL_STORAGE_DIR` for development |
+| `GCS_BUCKET` | Bucket name |
+| `GCS_CREDENTIALS_JSON` | Service-account key JSON. When empty, Application Default Credentials are used, so locally you can set `GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json` instead |
+
+Uploads have no app-side size limit and stream through nginx and the API into
+the bucket. Cloud Run still caps a single HTTP/1 request at 32 MiB, so split
+larger scores into several PDFs (a part may have any number of files).
+
 ### MongoDB
 
 Cloud Run has no managed MongoDB, so use MongoDB Atlas (or a self-managed

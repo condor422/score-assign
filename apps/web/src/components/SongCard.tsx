@@ -20,12 +20,16 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ApiError, api } from '../lib/api';
 import type { BoardPart, Group, Instrument, Song } from '../lib/types';
+import { ConfirmDialog } from './ConfirmDialog';
 import { GroupPicker } from './GroupPicker';
+import { SongFiles } from './SongFiles';
+import { useSession } from '../auth/SessionContext';
 import { ChevronIcon, GripIcon, PencilIcon, TrashIcon } from './Icons';
 
 type Difficulty = BoardPart['difficulty'];
 
 interface Props {
+  programId: string;
   song: Song;
   parts: BoardPart[];
   instruments: Instrument[];
@@ -252,8 +256,12 @@ function PartRow({
 }
 
 /** One song in the program; expands into its sortable part distribution. */
-export function SongCard({ song, parts, instruments, groups, expanded, onToggle, onChanged }: Props): JSX.Element {
+export function SongCard({ programId, song, parts, instruments, groups, expanded, onToggle, onChanged }: Props): JSX.Element {
   const [order, setOrder] = useState(parts.map((p) => p.id));
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { session } = useSession();
+  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -303,6 +311,30 @@ export function SongCard({ song, parts, instruments, groups, expanded, onToggle,
     onSuccess: () => {
       setError(null);
       onChanged();
+    },
+    onError: fail,
+  });
+
+  const removeSong = useMutation({
+    mutationFn: () => api(`/seasons/${programId}/songs/${song.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setConfirmRemove(false);
+      void queryClient.invalidateQueries({ queryKey: ['songs'] });
+      void queryClient.invalidateQueries({ queryKey: ['library-songs'] });
+      onChanged();
+    },
+    onError: (caught) => {
+      setConfirmRemove(false);
+      fail(caught);
+    },
+  });
+  const saveToLibrary = useMutation({
+    mutationFn: () =>
+      api(`/library/songs/${song.librarySongId}/parts`, { method: 'PUT', body: { fromSongId: song.id } }),
+    onSuccess: () => {
+      setError(null);
+      setNotice('Saved these parts to the library. Programs that add this song from now on get them.');
+      void queryClient.invalidateQueries({ queryKey: ['library-songs'] });
     },
     onError: fail,
   });
@@ -418,7 +450,51 @@ export function SongCard({ song, parts, instruments, groups, expanded, onToggle,
               </DndContext>
             </div>
           )}
+          {song.librarySongId && isDirector ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
+          {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
+          {isDirector ? (
+            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
+              {song.librarySongId ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={saveToLibrary.isPending || parts.length === 0}
+                  title="Make these parts the library version of this song"
+                  onClick={() => saveToLibrary.mutate()}
+                >
+                  Save parts to library
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                onClick={() => setConfirmRemove(true)}
+              >
+                Remove from program
+              </button>
+            </div>
+          ) : null}
         </div>
+      ) : null}
+      {confirmRemove ? (
+        <ConfirmDialog
+          title={`Remove “${song.title}” from this program?`}
+          confirmLabel="Remove song"
+          busy={removeSong.isPending}
+          onConfirm={() => removeSong.mutate()}
+          onCancel={() => setConfirmRemove(false)}
+        >
+          <p>
+            This deletes its {parts.length} part{parts.length === 1 ? '' : 's'} in this program
+            {assigned > 0 ? (
+              <>
+                {' '}and <strong>{assigned} assignment{assigned === 1 ? '' : 's'}</strong>
+              </>
+            ) : null}
+            . This cannot be undone.
+          </p>
+          <p className="mt-2">The song stays in your library with its PDFs, so you can add it again later.</p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );

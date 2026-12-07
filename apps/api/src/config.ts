@@ -25,6 +25,13 @@ const schema = z.object({
   TRIAL_DAYS: z.coerce.number().int().default(7),
   EMAIL_PROVIDER: z.enum(['log']).default('log'),
   EMAIL_FROM: z.string().default('no-reply@scoreassign.com'),
+  // Part PDFs. "local" keeps them on disk (development only); "gcs" uses a
+  // Cloud Storage bucket, see deploy/setup-storage.sh.
+  STORAGE_PROVIDER: z.enum(['local', 'gcs']).default('local'),
+  LOCAL_STORAGE_DIR: z.string().default('.uploads'),
+  GCS_BUCKET: z.string().default(''),
+  /** Service-account key JSON; when empty, Application Default Credentials are used. */
+  GCS_CREDENTIALS_JSON: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -55,6 +62,10 @@ if (config.isProduction) {
       throw new Error(`${key} must be set to a real secret in production`);
     }
   }
+}
+
+if (config.isProduction && config.STORAGE_PROVIDER === 'local') {
+  throw new Error('STORAGE_PROVIDER must be "gcs" in production');
 }
 
 export type Config = typeof config;

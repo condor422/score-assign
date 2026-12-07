@@ -6,6 +6,7 @@ import {
   type FieldRole,
   type FormField,
   type InstrumentPreference,
+  mergeGroupRankings,
 } from '@score-assign/shared';
 import { badRequest } from '../middleware/errors.js';
 import type { IntakeFormDoc, InstrumentDoc } from '../models/tenant.js';
@@ -15,6 +16,8 @@ export interface NormalizedIntake {
   email: string;
   phone: string | null;
   instruments: InstrumentPreference[];
+  /** Per-group rankings; present only when the form asked for groups. */
+  groupPreferences?: { groupId: string; instruments: InstrumentPreference[] }[];
   willingToDouble: boolean | null;
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
@@ -47,7 +50,7 @@ export function validateAndNormalize(
   form: Pick<IntakeFormDoc, 'fields'>,
   answers: Record<string, unknown>,
   instruments: Pick<InstrumentDoc, '_id' | 'name'>[],
-  groups: { _id: unknown }[] = [],
+  groups: { _id: unknown; name?: string }[] = [],
 ): NormalizedIntake {
   const fields = [...form.fields].sort((a, b) => a.order - b.order);
   const known = new Set(fields.map((f) => f.key));
@@ -84,7 +87,26 @@ export function validateAndNormalize(
   if (!email) throw badRequest('An email field is required on this form');
 
   const validIds = new Set(instruments.map((i) => String(i._id)));
-  const ranked = normalizeInstruments(read('instruments'), validIds);
+  const groupIds = byRole.has('groups') ? normalizeGroups(read('groups'), groups) : undefined;
+  const rawInstruments = read('instruments');
+  let ranked: InstrumentPreference[];
+  let groupPreferences: NormalizedIntake['groupPreferences'];
+  if (isRankingByGroup(rawInstruments)) {
+    // One ranking per selected group, keyed by group id.
+    groupPreferences = (groupIds ?? []).map((groupId) => {
+      const ranking = normalizeInstruments(rawInstruments[groupId], validIds);
+      if (ranking.length === 0) {
+        const name = groups.find((g) => String(g._id) === groupId)?.name ?? 'each group';
+        throw badRequest(`Rank at least one instrument for ${name}`);
+      }
+      return { groupId, instruments: ranking };
+    });
+    ranked = mergeGroupRankings(groupPreferences);
+  } else {
+    ranked = normalizeInstruments(rawInstruments, validIds);
+    // A single ranking applies to every group the musician picked.
+    if (groupIds) groupPreferences = groupIds.map((groupId) => ({ groupId, instruments: ranked }));
+  }
   if (ranked.length === 0) throw badRequest('Select at least one instrument you can play');
 
   const experienceRaw = asString(read('experience'));
@@ -99,8 +121,12 @@ export function validateAndNormalize(
     experienceLevel: experienceLevelSchema.safeParse(experienceRaw).data ?? null,
     difficultyPreference: difficultySchema.safeParse(difficultyRaw).data ?? null,
     notes: asString(read('notes')),
-    ...(byRole.has('groups') ? { groupIds: normalizeGroups(read('groups'), groups) } : {}),
+    ...(groupIds ? { groupIds, groupPreferences: groupPreferences ?? [] } : {}),
   };
+}
+
+function isRankingByGroup(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function normalizeGroups(value: unknown, groups: { _id: unknown }[]): string[] {
@@ -112,8 +138,16 @@ function normalizeGroups(value: unknown, groups: { _id: unknown }[]): string[] {
 function assertFieldShape(field: FormField | IntakeFormDoc['fields'][number], value: unknown): void {
   switch (field.type) {
     case 'checkbox':
-    case 'instrument_ranking':
       if (!Array.isArray(value)) throw badRequest(`"${field.label}" expects a list`);
+      break;
+    case 'instrument_ranking':
+      // A list, or one list per group keyed by group id.
+      if (
+        !Array.isArray(value) &&
+        !(isRankingByGroup(value) && Object.values(value).every((v) => Array.isArray(v)))
+      ) {
+        throw badRequest(`"${field.label}" expects a list`);
+      }
       break;
     case 'boolean':
       if (truthy(value) === null) throw badRequest(`"${field.label}" expects yes or no`);

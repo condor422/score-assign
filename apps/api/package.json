@@ -12,8 +12,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@google-cloud/storage": "7.16.0",
     "@score-assign/shared": "0.1.0",
     "argon2": "0.44.0",
+    "busboy": "1.6.0",
     "cookie-parser": "1.4.7",
     "cors": "2.8.5",
     "dotenv": "16.6.1",
@@ -27,6 +29,7 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
+    "@types/busboy": "1.5.4",
     "@types/cookie-parser": "1.4.7",
     "@types/cors": "2.8.17",
     "@types/express": "4.17.21",
