@@ -22,6 +22,20 @@ import type { Board, BoardAssignment, BoardPart, Group, RunStats, RunWarning } f
 
 const POOL_ID = 'pool';
 
+/** Restrict mouse drags to the primary button so middle-button autoscroll cannot drag chips. */
+class PrimaryMouseSensor extends MouseSensor {
+  static override activators: typeof MouseSensor.activators = [
+    {
+      eventName: 'onMouseDown',
+      handler: ({ nativeEvent: event }, { onActivation }) => {
+        if (event.button !== 0) return false;
+        onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
+
 /** Use the live viewport rect for the sticky roster so scrolling during a drag cannot shift its drop zone. */
 const boardCollisionDetection: CollisionDetection = (args) => {
   const poolNode = args.droppableContainers.find((c) => c.id === POOL_ID)?.node.current;
@@ -295,7 +309,7 @@ export function AssignmentBoardPage(): JSX.Element {
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(PrimaryMouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 5 } }),
   );
 
