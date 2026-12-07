@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../lib/api';
+import { clearLinkToken, readLinkToken } from '../lib/linkToken';
 import { GroupPicker } from '../components/GroupPicker';
 import type { MyParts } from '../lib/types';
 
@@ -11,7 +11,6 @@ import type { MyParts } from '../lib/types';
  */
 export function MusicianPortalPage(): JSX.Element {
   const queryClient = useQueryClient();
-  const [params] = useSearchParams();
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
@@ -30,7 +29,8 @@ export function MusicianPortalPage(): JSX.Element {
       setError(caught instanceof ApiError ? caught.message : 'That link is no longer valid'),
   });
 
-  const linkToken = params.get('token');
+  const [linkToken] = useState(readLinkToken);
+  useEffect(clearLinkToken, []);
   useEffect(() => {
     if (linkToken && !token && !verify.isPending && !verify.isError) verify.mutate(linkToken);
   }, [linkToken, token, verify]);

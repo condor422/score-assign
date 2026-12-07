@@ -9,7 +9,7 @@ import {
 } from '@score-assign/shared';
 import { requireMusician, resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound, unauthorized } from '../middleware/errors.js';
-import { emailProvider, magicLinkEmail } from '../services/email.js';
+import { magicLinkEmail, sendQuietly } from '../services/email.js';
 import { songGroupIds } from '../services/groups.js';
 import { createOpaqueToken, hashToken, signMusicianToken } from '../services/tokens.js';
 
@@ -40,9 +40,7 @@ musicianAuthRouter.post(
         tokenHash: hash,
         expiresAt: new Date(Date.now() + 30 * 60 * 1000),
       });
-      await emailProvider().send(
-        magicLinkEmail({ to: musician.email, tenantSlug: tenant.slug, token }),
-      );
+      await sendQuietly(magicLinkEmail({ to: musician.email, tenantSlug: tenant.slug, token }));
     }
 
     res.status(202).json({ ok: true });

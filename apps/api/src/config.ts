@@ -23,8 +23,10 @@ const schema = z.object({
   MONTHLY_PRICE_CENTS: z.coerce.number().int().default(1200),
   ANNUAL_PRICE_CENTS: z.coerce.number().int().default(9600),
   TRIAL_DAYS: z.coerce.number().int().default(7),
-  EMAIL_PROVIDER: z.enum(['log']).default('log'),
+  EMAIL_PROVIDER: z.enum(['log', 'sendgrid']).default('log'),
   EMAIL_FROM: z.string().default('no-reply@scoreassign.com'),
+  EMAIL_FROM_NAME: z.string().default('ScoreAssign'),
+  SENDGRID_API_KEY: z.string().default(''),
   // Part PDFs. "local" keeps them on disk (development only); "gcs" uses a
   // Cloud Storage bucket, see deploy/setup-storage.sh.
   STORAGE_PROVIDER: z.enum(['local', 'gcs']).default('local'),
@@ -62,6 +64,13 @@ if (config.isProduction) {
       throw new Error(`${key} must be set to a real secret in production`);
     }
   }
+  // The log provider writes live sign-in links to the logs.
+  if (config.EMAIL_PROVIDER === 'log') {
+    throw new Error('EMAIL_PROVIDER=log is not allowed in production');
+  }
+}
+if (config.EMAIL_PROVIDER === 'sendgrid' && !config.SENDGRID_API_KEY) {
+  throw new Error('SENDGRID_API_KEY is required when EMAIL_PROVIDER=sendgrid');
 }
 
 if (config.isProduction && config.STORAGE_PROVIDER === 'local') {
