@@ -66,6 +66,12 @@ async function sendQuietly(message: EmailMessage): Promise<void> {
   }
 }
 
+/** Waits until `minMs` has passed since `startedAt`, so fast and slow paths look alike. */
+async function padResponseTime(startedAt: number, minMs = config.AUTH_EMAIL_MIN_RESPONSE_MS): Promise<void> {
+  const remaining = minMs - (Date.now() - startedAt);
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+}
+
 /** Throws 409 when the email already owns a workspace or the slug is unavailable. */
 async function assertSignupAvailable(email: string, slug: string): Promise<void> {
   const { PlatformUser, Tenant } = platformModels(getBaseConnection());
@@ -259,6 +265,7 @@ authRouter.post(
   '/resend-verification',
   emailLimiter,
   asyncRoute(async (req: Request, res) => {
+    const startedAt = Date.now();
     const input = resendVerificationSchema.parse(req.body);
     const { PendingSignup } = platformModels(getBaseConnection());
     const pending = await PendingSignup.findOne({ email: input.email });
@@ -273,6 +280,7 @@ authRouter.post(
       await pending.save();
       await sendQuietly(verificationEmail({ to: pending.email, name: pending.name, token, code }));
     }
+    await padResponseTime(startedAt);
     res.status(204).end();
   }),
 );
@@ -282,6 +290,7 @@ authRouter.post(
   '/forgot-password',
   emailLimiter,
   asyncRoute(async (req: Request, res) => {
+    const startedAt = Date.now();
     const input = forgotPasswordSchema.parse(req.body);
     const { PlatformUser, PasswordResetToken } = platformModels(getBaseConnection());
     const user = await PlatformUser.findOne({ email: input.email });
@@ -294,6 +303,7 @@ authRouter.post(
       });
       await sendQuietly(passwordResetEmail({ to: user.email, name: user.name, token }));
     }
+    await padResponseTime(startedAt);
     res.status(204).end();
   }),
 );
