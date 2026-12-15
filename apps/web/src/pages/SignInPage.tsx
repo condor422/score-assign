@@ -47,9 +47,14 @@ export function SignInPage(): JSX.Element {
           />
         </div>
         <div>
-          <label className="label" htmlFor="password">
-            Password
-          </label>
+          <div className="flex items-baseline justify-between">
+            <label className="label" htmlFor="password">
+              Password
+            </label>
+            <Link className="text-sm underline" to="/forgot-password">
+              Forgot password?
+            </Link>
+          </div>
           <input
             id="password"
             className="input"

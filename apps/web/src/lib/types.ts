@@ -1,3 +1,10 @@
+/** Signup waits here until the emailed link or code is used. */
+export interface PendingSignupResponse {
+  status: 'pending_verification';
+  email: string;
+  expiresAt: string;
+}
+
 export interface SessionResponse {
   accessToken: string;
   user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'director' | 'viewer' };

@@ -23,8 +23,12 @@ const schema = z.object({
   MONTHLY_PRICE_CENTS: z.coerce.number().int().default(1200),
   ANNUAL_PRICE_CENTS: z.coerce.number().int().default(9600),
   TRIAL_DAYS: z.coerce.number().int().default(7),
-  EMAIL_PROVIDER: z.enum(['log']).default('log'),
+  // Requests per IP per 15 minutes on each sign-in, signup and email-sending auth route.
+  AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(30),
+  // "log" writes emails to stdout; "sendgrid" sends them (falls back to log without a key).
+  EMAIL_PROVIDER: z.enum(['log', 'sendgrid']).default('log'),
   EMAIL_FROM: z.string().default('no-reply@scoreassign.com'),
+  SENDGRID_API_KEY: z.string().default(''),
   // Part PDFs. "local" keeps them on disk (development only); "gcs" uses a
   // Cloud Storage bucket, see deploy/setup-storage.sh.
   STORAGE_PROVIDER: z.enum(['local', 'gcs']).default('local'),

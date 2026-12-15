@@ -13,6 +13,9 @@ import { BillingPage } from './pages/BillingPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
 import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 export function App(): JSX.Element {
   const { session, loading } = useSession();
@@ -34,6 +37,19 @@ export function App(): JSX.Element {
           <>
             <ConfirmRegistrationPage />
             <HelpButton topic="intake" />
+          </>
+        } />
+      {/* Emailed links: usable whether or not someone is signed in. */}
+      <Route path="/verify-email" element={
+          <>
+            <VerifyEmailPage />
+            <HelpButton topic="sign-up" />
+          </>
+        } />
+      <Route path="/reset-password" element={
+          <>
+            <ResetPasswordPage />
+            <HelpButton topic="sign-in" />
           </>
         } />
       <Route path="/musician/*" element={
@@ -65,6 +81,12 @@ export function App(): JSX.Element {
               <>
                 <SignUpPage />
                 <HelpButton topic="sign-up" />
+              </>
+            } />
+          <Route path="/forgot-password" element={
+              <>
+                <ForgotPasswordPage />
+                <HelpButton topic="sign-in" />
               </>
             } />
           <Route path="*" element={<Navigate to="/sign-in" replace />} />

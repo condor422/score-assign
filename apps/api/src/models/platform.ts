@@ -73,6 +73,8 @@ export interface PlatformUserDoc {
   memberships: MembershipDoc[];
   /** Platform staff manage plans, discount codes and verification requests. */
   isPlatformAdmin: boolean;
+  /** Set when the address was proven: email verification, an accepted invite, or seed data. */
+  emailVerifiedAt: Date | null;
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -93,6 +95,7 @@ const platformUserSchema = new Schema<PlatformUserDoc>(
       ),
     ],
     isPlatformAdmin: { type: Boolean, default: false },
+    emailVerifiedAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
   },
   { timestamps: true },
@@ -290,6 +293,63 @@ const inviteSchema = new Schema<InviteDoc>(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
+/**
+ * A signup waiting for its email to be confirmed. No tenant or user exists
+ * until it is verified; the record is deleted on success.
+ */
+export interface PendingSignupDoc {
+  _id: Types.ObjectId;
+  email: string;
+  name: string;
+  passwordHash: string;
+  organizationName: string;
+  slug: string;
+  /** Digest of the link token. */
+  tokenHash: string;
+  /** Digest of the short code typed on the signup page. */
+  codeHash: string;
+  /** Wrong codes entered; the code stops working after a few. */
+  codeAttempts: number;
+  expiresAt: Date;
+  createdAt: Date;
+}
+
+const pendingSignupSchema = new Schema<PendingSignupDoc>(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    name: { type: String, required: true },
+    passwordHash: { type: String, required: true },
+    organizationName: { type: String, required: true },
+    slug: { type: String, required: true, lowercase: true, trim: true },
+    tokenHash: { type: String, required: true, index: true },
+    codeHash: { type: String, required: true },
+    codeAttempts: { type: Number, default: 0 },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+pendingSignupSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export interface PasswordResetTokenDoc {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  tokenHash: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  createdAt: Date;
+}
+
+const passwordResetTokenSchema = new Schema<PasswordResetTokenDoc>(
+  {
+    userId: { type: Schema.Types.ObjectId, required: true, index: true },
+    tokenHash: { type: String, required: true, index: true },
+    expiresAt: { type: Date, required: true },
+    usedAt: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+passwordResetTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
 export interface PlatformModels {
   Tenant: Model<TenantDoc>;
   PlatformUser: Model<PlatformUserDoc>;
@@ -300,6 +360,8 @@ export interface PlatformModels {
   Redemption: Model<RedemptionDoc>;
   AuditLog: Model<AuditLogDoc>;
   Invite: Model<InviteDoc>;
+  PendingSignup: Model<PendingSignupDoc>;
+  PasswordResetToken: Model<PasswordResetTokenDoc>;
 }
 
 const cache = new WeakMap<Connection, PlatformModels>();
@@ -319,6 +381,8 @@ export function platformModels(connection: Connection): PlatformModels {
     Redemption: connection.model<RedemptionDoc>('Redemption', redemptionSchema),
     AuditLog: connection.model<AuditLogDoc>('AuditLog', auditLogSchema),
     Invite: connection.model<InviteDoc>('Invite', inviteSchema),
+    PendingSignup: connection.model<PendingSignupDoc>('PendingSignup', pendingSignupSchema),
+    PasswordResetToken: connection.model<PasswordResetTokenDoc>('PasswordResetToken', passwordResetTokenSchema),
   };
   cache.set(connection, models);
   return models;

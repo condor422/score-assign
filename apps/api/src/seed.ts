@@ -15,6 +15,8 @@ import { logger } from './logger.js';
 const DEMO_SLUG = 'afs';
 const DEMO_EMAIL = 'director@example.org';
 const DEMO_PASSWORD = 'DemoDirector1';
+// A ready-made, already verified login for manual testing; new signups must verify by email.
+const TEST_USER = { name: 'Testy McTester', email: 'testy@example.org', password: 'TestyMcTester1' };
 
 const demoMusicians = [
   { name: 'Ana Reyes', instruments: ['c_flute', 'piccolo'], double: true, exp: 'graduate_professional', diff: 'challenging' },
@@ -39,7 +41,7 @@ async function main(): Promise<void> {
   if (stale) {
     await getBaseConnection().useDb(stale.dbName, { useCache: true }).dropDatabase();
     await Tenant.deleteOne({ _id: stale._id });
-    await PlatformUser.deleteOne({ email: DEMO_EMAIL });
+    await PlatformUser.deleteMany({ email: { $in: [DEMO_EMAIL, TEST_USER.email] } });
     logger.info('removed previous demo tenant');
   }
 
@@ -61,6 +63,16 @@ async function main(): Promise<void> {
     passwordHash: await argon2.hash(DEMO_PASSWORD, { type: argon2.argon2id }),
     memberships: [{ tenantId: tenant._id, role: 'owner' }],
     isPlatformAdmin: true,
+    emailVerifiedAt: new Date(),
+  });
+
+  await PlatformUser.deleteOne({ email: TEST_USER.email });
+  await PlatformUser.create({
+    email: TEST_USER.email,
+    name: TEST_USER.name,
+    passwordHash: await argon2.hash(TEST_USER.password, { type: argon2.argon2id }),
+    memberships: [{ tenantId: tenant._id, role: 'owner' }],
+    emailVerifiedAt: new Date(),
   });
 
   const models = getTenantModels(tenant.dbName);
@@ -134,6 +146,7 @@ async function main(): Promise<void> {
       tenant: tenant.slug,
       login: DEMO_EMAIL,
       password: DEMO_PASSWORD,
+      testUser: { login: TEST_USER.email, password: TEST_USER.password },
       formUrl: `http://${DEMO_SLUG}.localhost:5173/register/registration`,
       parts: parts.length,
       musicians: demoMusicians.length,

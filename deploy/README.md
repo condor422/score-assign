@@ -79,6 +79,21 @@ Uploads have no app-side size limit and stream through nginx and the API into
 the bucket. Cloud Run still caps a single HTTP/1 request at 32 MiB, so split
 larger scores into several PDFs (a part may have any number of files).
 
+### Email
+
+Emails (signup verification, welcome, password reset, invites, musician links)
+are written to the log unless SendGrid is enabled:
+
+| Variable | Meaning |
+| --- | --- |
+| `EMAIL_PROVIDER` | `log` (default) or `sendgrid` |
+| `EMAIL_FROM` | Sender address; must be a verified SendGrid sender |
+| `SENDGRID_API_KEY` | SendGrid API key with Mail Send access. When missing, the API logs a warning and keeps logging emails instead of sending them |
+
+To enable it, store the key as a secret, grant the runtime account access as
+above, and add `SENDGRID_API_KEY=sendgrid-api-key:latest` to `--set-secrets` and
+`EMAIL_PROVIDER=sendgrid` to `--set-env-vars` in `cloudbuild.yaml`.
+
 ### MongoDB
 
 Cloud Run has no managed MongoDB, so use MongoDB Atlas (or a self-managed
