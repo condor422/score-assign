@@ -27,6 +27,8 @@ interface SessionState {
   refresh(): Promise<void>;
 }
 
+const EMAILED_LINK_PATHS = new Set(['/verify-email', '/reset-password']);
+
 const SessionContext = createContext<SessionState | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }): JSX.Element {
@@ -47,6 +49,12 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   // On load, trade the httpOnly refresh cookie for an access token so a page
   // reload does not force the director to sign in again.
   useEffect(() => {
+    // Emailed verify/reset links carry a token in the URL; restoring an
+    // existing session would redirect to its workspace and drop the token.
+    if (EMAILED_LINK_PATHS.has(window.location.pathname)) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     api<SessionResponse>('/auth/refresh', { method: 'POST' })
       .then((next) => {
