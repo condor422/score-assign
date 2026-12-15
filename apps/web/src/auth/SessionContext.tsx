@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api, setAccessToken, tenantSlugFromHost, workspaceUrl } from '../lib/api';
-import type { SessionResponse } from '../lib/types';
+import type { PendingSignupResponse, SessionResponse } from '../lib/types';
 
 interface SessionState {
   session: SessionResponse | null;
@@ -20,10 +20,14 @@ interface SessionState {
     name: string;
     email: string;
     password: string;
-  }): Promise<void>;
+  }): Promise<PendingSignupResponse>;
+  /** Confirms a pending signup with the emailed link token or the email plus code, then signs in. */
+  verifyEmail(input: { token: string } | { email: string; code: string }): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
 }
+
+const EMAILED_LINK_PATHS = new Set(['/verify-email', '/reset-password']);
 
 const SessionContext = createContext<SessionState | null>(null);
 
@@ -45,6 +49,12 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
   // On load, trade the httpOnly refresh cookie for an access token so a page
   // reload does not force the director to sign in again.
   useEffect(() => {
+    // Emailed verify/reset links carry a token in the URL; restoring an
+    // existing session would redirect to its workspace and drop the token.
+    if (EMAILED_LINK_PATHS.has(window.location.pathname)) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     api<SessionResponse>('/auth/refresh', { method: 'POST' })
       .then((next) => {
@@ -67,7 +77,10 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
         adopt(await api<SessionResponse>('/auth/login', { method: 'POST', body: { email, password } }));
       },
       async signUp(input) {
-        adopt(await api<SessionResponse>('/auth/signup', { method: 'POST', body: input }));
+        return api<PendingSignupResponse>('/auth/signup', { method: 'POST', body: input });
+      },
+      async verifyEmail(input) {
+        adopt(await api<SessionResponse>('/auth/verify-email', { method: 'POST', body: input }));
       },
       async signOut() {
         await api('/auth/logout', { method: 'POST' }).catch(() => undefined);

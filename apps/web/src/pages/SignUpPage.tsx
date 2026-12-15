@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useSession } from '../auth/SessionContext';
 import { ApiError } from '../lib/api';
 import { Logo } from '../components/Logo';
+import { VerifyCodeForm } from '../components/VerifyCodeForm';
 
 function slugify(value: string): string {
   return value
@@ -22,18 +23,44 @@ export function SignUpPage(): JSX.Element {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   async function submit(event: React.FormEvent): Promise<void> {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await signUp({ organizationName, slug, name, email, password });
+      const pending = await signUp({ organizationName, slug, name, email, password });
+      setPendingEmail(pending.email);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not create the workspace');
     } finally {
       setBusy(false);
     }
+  }
+
+  if (pendingEmail) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-maroon px-4 py-10">
+        <Logo className="h-40" />
+        <div className="card w-full max-w-md space-y-4">
+          <div>
+            <h1 className="text-lg font-semibold">Check your email</h1>
+            <p className="hint">
+              We sent a link and a 6-digit code to <strong>{pendingEmail}</strong>. Open the link or enter the code
+              below to create your workspace. Both work for 24 hours.
+            </p>
+          </div>
+          <VerifyCodeForm initialEmail={pendingEmail} />
+          <p className="hint">
+            Wrong address?{' '}
+            <button type="button" className="underline" onClick={() => setPendingEmail(null)}>
+              Go back
+            </button>
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -115,7 +142,7 @@ export function SignUpPage(): JSX.Element {
         </div>
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <button className="btn-primary w-full" type="submit" disabled={busy}>
-          {busy ? 'Creating…' : 'Start free trial'}
+          {busy ? 'Sending…' : 'Start free trial'}
         </button>
         <p className="hint">
           Already have a workspace?{' '}

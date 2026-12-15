@@ -16,10 +16,31 @@ import {
   songUpdateSchema,
 } from '@score-assign/shared';
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
-import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
+import { asyncRoute, badRequest, conflict, notFound } from '../middleware/errors.js';
 import { assertCapacity, currentUsage, effectiveLimits } from '../middleware/entitlements.js';
 import { resolveGroupIds } from '../services/groups.js';
 import { alignGroupPreferences, fallbackRanking } from '../services/preferences.js';
+import type { TenantModels } from '../models/tenant.js';
+
+/**
+ * A part must belong to a song of the same program; otherwise it is stored
+ * under a program that never shows it (e.g. a stale song picked after
+ * switching programs or removing the song).
+ */
+async function assertPartTarget(
+  db: TenantModels,
+  seasonId: string,
+  songId: string,
+  instrumentId: string,
+): Promise<void> {
+  const validIds = [seasonId, songId].every((id) => Types.ObjectId.isValid(id));
+  if (!validIds || !(await db.Song.exists({ _id: songId, seasonId }))) {
+    throw badRequest('That song is not in this program');
+  }
+  if (!Types.ObjectId.isValid(instrumentId) || !(await db.Instrument.exists({ _id: instrumentId }))) {
+    throw badRequest('Unknown instrument');
+  }
+}
 
 export const catalogRouter = Router();
 catalogRouter.use(requireAuth);
@@ -194,7 +215,8 @@ catalogRouter.post(
   requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
-    if (req.body?.librarySongId !== undefined) {
+    // `librarySongId: null` means a plain new song, not a library copy.
+    if (req.body?.librarySongId !== undefined && req.body.librarySongId !== null) {
       const fromLibrary = songFromLibrarySchema.parse(req.body);
       const library = Types.ObjectId.isValid(fromLibrary.librarySongId)
         ? await db.LibrarySong.findById(fromLibrary.librarySongId).lean()
@@ -302,7 +324,7 @@ catalogRouter.delete(
 );
 
 async function songGroupsWithin(
-  db: ReturnType<typeof tenantContext>['db'],
+  db: TenantModels,
   ids: string[],
   programGroups: Types.ObjectId[],
 ): Promise<Types.ObjectId[]> {
@@ -374,6 +396,7 @@ catalogRouter.post(
     if (input.maxPlayers < input.minPlayers) {
       throw badRequest('maxPlayers cannot be lower than minPlayers');
     }
+    await assertPartTarget(db, req.params.seasonId!, input.songId, input.instrumentId);
     await assertCapacity(tenant, db, 'parts');
     const count = await db.Part.countDocuments({ seasonId: req.params.seasonId });
     const created = await db.Part.create({
@@ -401,22 +424,34 @@ catalogRouter.post(
     if (input.maxPlayers < input.minPlayers) {
       throw badRequest('maxPlayers cannot be lower than minPlayers');
     }
-    await assertCapacity(tenant, db, 'parts', input.count);
+    await assertPartTarget(db, req.params.seasonId!, input.songId, input.instrumentId);
+    const songId = new Types.ObjectId(input.songId);
+    const instrumentId = new Types.ObjectId(input.instrumentId);
+    // Part numbers this song already has for the instrument are kept, so
+    // asking for "4" after entering 1st and 2nd adds just 3rd and 4th.
+    const taken = new Set(
+      (await db.Part.find({ songId, instrumentId }, { partNumber: 1 }).lean()).map((p) => p.partNumber),
+    );
+    const partNumbers = Array.from({ length: input.count }, (_, index) => index + 1).filter(
+      (n) => !taken.has(n),
+    );
+    if (partNumbers.length === 0) throw conflict('This song already has those parts for that instrument');
+    await assertCapacity(tenant, db, 'parts', partNumbers.length);
 
     const existing = await db.Part.countDocuments({ seasonId: req.params.seasonId });
-    const docs = Array.from({ length: input.count }, (_, index) => ({
+    const docs = partNumbers.map((partNumber, index) => ({
       seasonId: new Types.ObjectId(req.params.seasonId),
-      songId: new Types.ObjectId(input.songId),
-      instrumentId: new Types.ObjectId(input.instrumentId),
-      partNumber: index + 1,
+      songId,
+      instrumentId,
+      partNumber,
       difficulty: input.difficulty,
       minPlayers: input.minPlayers,
       maxPlayers: input.maxPlayers,
       notes: null,
       order: existing + index,
     }));
-    const created = await db.Part.insertMany(docs, { ordered: false });
-    res.status(201).json({ created: created.length });
+    const created = await db.Part.insertMany(docs);
+    res.status(201).json({ created: created.length, skipped: input.count - partNumbers.length });
   }),
 );
 

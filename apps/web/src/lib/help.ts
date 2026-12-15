@@ -220,6 +220,12 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Musicians',
         body: ['Musicians do not need an account. They open the parts link that the director emails them.'],
       },
+      {
+        heading: 'Forgotten password',
+        body: [
+          'Choose "Forgot password?" and enter your email. We send a reset link that works for one hour. Resetting signs you out on every device.',
+        ],
+      },
     ],
   },
   'sign-up': {
@@ -235,6 +241,12 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'Trial',
         body: ['You start with a 7-day trial of the paid features. No card is needed.'],
+      },
+      {
+        heading: 'Confirming your email',
+        body: [
+          'We email you a link and a 6-digit code. Open the link or type the code to create the workspace. Both work for 24 hours; use "Send a new code" if it expired.',
+        ],
       },
     ],
   },

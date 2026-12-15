@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { ApiError, api } from '../lib/api';
+import { ApiError, api, apiBlob } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
 import type { MyParts } from '../lib/types';
 
@@ -53,6 +53,19 @@ export function MusicianPortalPage(): JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['my-parts', token] });
     },
   });
+
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  async function download(fileId: string): Promise<void> {
+    setDownloadError(null);
+    try {
+      const blob = await apiBlob(`/musician/files/${fileId}/download`, token);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (caught) {
+      setDownloadError(caught instanceof ApiError ? caught.message : 'Could not download the file');
+    }
+  }
 
   const data = parts.data;
   const shownGroups = groupFilter ?? data?.musician.groupIds ?? [];
@@ -121,6 +134,8 @@ export function MusicianPortalPage(): JSX.Element {
         </div>
       ) : null}
 
+      {downloadError ? <p className="mb-3 text-sm text-red-700">{downloadError}</p> : null}
+
       <div className="space-y-3">
         {visible.map((assignment) => (
           <div key={assignment.id} className="card flex items-center justify-between gap-4">
@@ -138,6 +153,20 @@ export function MusicianPortalPage(): JSX.Element {
                     <span key={id} className="badge bg-champagne/60 text-maroon">
                       {groupName.get(id) ?? 'Group'}
                     </span>
+                  ))}
+                </div>
+              ) : null}
+              {assignment.files.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {assignment.files.map((file) => (
+                    <button
+                      key={file.id}
+                      type="button"
+                      className="text-sm text-maroon underline"
+                      onClick={() => void download(file.id)}
+                    >
+                      Download {file.filename}
+                    </button>
                   ))}
                 </div>
               ) : null}

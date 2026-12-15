@@ -1,3 +1,10 @@
+/** Signup waits here until the emailed link or code is used. */
+export interface PendingSignupResponse {
+  status: 'pending_verification';
+  email: string;
+  expiresAt: string;
+}
+
 export interface SessionResponse {
   accessToken: string;
   user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'director' | 'viewer' };
@@ -252,5 +259,7 @@ export interface MyParts {
     confirmation: 'pending' | 'accepted' | 'declined';
     /** Groups the part is played for; empty when the program has no groups. */
     groupIds: string[];
+    /** Part music PDFs from the library. */
+    files: { id: string; filename: string }[];
   }[];
 }

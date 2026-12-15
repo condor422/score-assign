@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
@@ -44,6 +44,15 @@ export function ProgramPage(): JSX.Element {
     queryFn: () => api<Board>(`/seasons/${seasonId}/board`),
     enabled: Boolean(seasonId),
   });
+
+  // A song picked before switching programs or removing it would create parts
+  // that no program shows, so drop a selection that is no longer listed.
+  useEffect(() => {
+    if (!songs.data || !partForm.songId) return;
+    if (!songs.data.some((s) => s.id === partForm.songId)) {
+      setPartForm((prev) => ({ ...prev, songId: '' }));
+    }
+  }, [songs.data, partForm.songId]);
 
   function refreshParts(): void {
     void queryClient.invalidateQueries({ queryKey: ['board', seasonId] });
@@ -92,7 +101,10 @@ export function ProgramPage(): JSX.Element {
       setExpandedSongId(partForm.songId);
       refreshParts();
     },
-    onError: fail,
+    onError: (caught) => {
+      fail(caught);
+      refreshParts();
+    },
   });
 
   return (
@@ -109,6 +121,15 @@ export function ProgramPage(): JSX.Element {
       {error ? (
         <div className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
           {error}
+        </div>
+      ) : null}
+
+      {board.isError ? (
+        <div className="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
+          Could not load this program&rsquo;s parts.{' '}
+          <button type="button" className="underline" onClick={() => void board.refetch()}>
+            Try again
+          </button>
         </div>
       ) : null}
 

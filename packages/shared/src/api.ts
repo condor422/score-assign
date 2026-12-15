@@ -26,6 +26,25 @@ export const signupSchema = z.object({
   password: passwordSchema,
 });
 
+/** Confirms a pending signup with the emailed link token, or the email plus its 6-digit code. */
+export const verifyEmailSchema = z.union([
+  z.object({ token: z.string().min(10) }),
+  z.object({ email: emailSchema, code: z.string().trim().regex(/^\d{6}$/, 'enter the 6-digit code') }),
+]);
+
+export const resendVerificationSchema = z.object({
+  email: emailSchema,
+});
+
+export const forgotPasswordSchema = z.object({
+  email: emailSchema,
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(10),
+  password: passwordSchema,
+});
+
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1),

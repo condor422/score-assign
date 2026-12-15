@@ -18,16 +18,56 @@ interface Session {
   slug: string;
 }
 
+interface SentEmail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+/** Runs `work` and returns the emails the log provider wrote meanwhile. */
+async function captureEmails<T>(work: () => Promise<T>): Promise<{ result: T; emails: SentEmail[] }> {
+  const { logger } = await import('../src/logger.js');
+  const spy = vi.spyOn(logger, 'info');
+  try {
+    const result = await work();
+    const emails = spy.mock.calls
+      .map(([payload]) => payload as Partial<SentEmail> | undefined)
+      .filter((payload): payload is SentEmail => typeof payload?.subject === 'string');
+    return { result, emails };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+const linkToken = (text: string, path: string) =>
+  decodeURIComponent(new RegExp(`/${path}\\?token=([^\\s]+)`).exec(text)![1]!);
+const codeIn = (text: string) => /code[^\d]*(\d{6})/.exec(text)![1]!;
+
+async function platform() {
+  const { getBaseConnection } = await import('../src/db/connection.js');
+  const { platformModels } = await import('../src/models/platform.js');
+  return platformModels(getBaseConnection());
+}
+
+/** Starts a signup and returns the verification email it sent. */
+async function startSignup(slug: string, name: string, email = `owner@${slug}.example.org`): Promise<SentEmail> {
+  const { emails } = await captureEmails(() =>
+    request(app)
+      .post('/api/v1/auth/signup')
+      .send({ organizationName: name, slug, name: `${name} Director`, email, password: 'SuperSecret123' })
+      .expect(202),
+  );
+  const sent = emails.find((e) => e.to === email);
+  expect(sent).toBeDefined();
+  return sent!;
+}
+
+/** Full signup: request, then confirm with the emailed link. */
 async function signup(slug: string, name: string): Promise<Session> {
+  const sent = await startSignup(slug, name);
   const response = await request(app)
-    .post('/api/v1/auth/signup')
-    .send({
-      organizationName: name,
-      slug,
-      name: `${name} Director`,
-      email: `owner@${slug}.example.org`,
-      password: 'SuperSecret123',
-    })
+    .post('/api/v1/auth/verify-email')
+    .send({ token: linkToken(sent.text, 'verify-email') })
     .expect(201);
   return { accessToken: response.body.accessToken, slug };
 }
@@ -50,6 +90,9 @@ beforeAll(async () => {
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-value-1234567890';
   process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-value-1234567890';
   process.env.STORAGE_PROVIDER = 'local';
+  // Every scenario signs up from the same address; keep the limiter out of the way.
+  process.env.AUTH_RATE_LIMIT = '10000';
+  process.env.AUTH_EMAIL_MIN_RESPONSE_MS = '0';
   process.env.LOCAL_STORAGE_DIR = mkdtempSync(path.join(tmpdir(), 'score-assign-uploads-'));
 
   const { connect } = await import('../src/db/connection.js');
@@ -1199,6 +1242,77 @@ describe('song library', () => {
       spy.mockRestore();
     }
   });
+
+  it('links to the musician portal instead of attaching PDFs over the size limit', async () => {
+    const { api, flute, librarySongId, seasonId } = await setup('library-big');
+    const uploaded = await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=2`)
+      .attach('file', PDF, { filename: 'flute2.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=1`)
+      .attach('file', PDF, { filename: 'flute1.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201);
+    const musician = await api('post', '/musicians')
+      .send({ name: 'Ben', email: 'ben@library-big.example.org', instruments: [{ instrumentId: flute, rank: 1 }] })
+      .expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const flute2 = board.body.parts.find((p: { instrumentId: string; partNumber: number }) => p.instrumentId === flute && p.partNumber === 2);
+    await api('post', `/seasons/${seasonId}/assignments`).send({ partId: flute2.id, musicianId: musician.body.id }).expect(201);
+
+    const { config } = await import('../src/config.js');
+    const { logger } = await import('../src/logger.js');
+    const saved = config.EMAIL_MAX_ATTACHMENT_BYTES;
+    config.EMAIL_MAX_ATTACHMENT_BYTES = PDF.length - 1;
+    const spy = vi.spyOn(logger, 'info');
+    try {
+      await api('post', `/seasons/${seasonId}/notify`).send({}).expect(200);
+      const email = spy.mock.calls
+        .map(([payload]) => payload as { to?: string; text?: string; attachments?: unknown[] })
+        .find((payload) => payload?.to === 'ben@library-big.example.org');
+      expect(email?.attachments).toEqual([]);
+      expect(email?.text).toContain('too large to attach');
+      expect(email?.text).toContain('https://library-big.scoreassign.com/musician');
+    } finally {
+      spy.mockRestore();
+      config.EMAIL_MAX_ATTACHMENT_BYTES = saved;
+    }
+
+    // The portal lists and serves only the PDFs for parts the musician holds.
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'library-big' });
+    const db = getTenantModels(tenant!.dbName);
+    const { token, hash } = createOpaqueToken();
+    await db.MusicianLoginToken.create({
+      musicianId: musician.body.id,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const verified = await request(app)
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'library-big')
+      .send({ token })
+      .expect(200);
+    const bearer = { Authorization: `Bearer ${verified.body.accessToken}` };
+    const myParts = await request(app).get('/api/v1/musician/my-parts').set(bearer).expect(200);
+    expect(myParts.body.assignments[0].files).toEqual([{ id: uploaded.body.id, filename: 'flute2.pdf' }]);
+    const download = await request(app)
+      .get(`/api/v1/musician/files/${uploaded.body.id}/download`)
+      .set(bearer)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(Buffer.compare(download.body as Buffer, PDF)).toBe(0);
+    const others = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string; filename: string }[];
+    const flute1 = others.find((f) => f.filename === 'flute1.pdf')!;
+    await request(app).get(`/api/v1/musician/files/${flute1.id}/download`).set(bearer).expect(404);
+  });
 });
 
 describe('per-group instrument preferences', () => {
@@ -1257,5 +1371,304 @@ describe('per-group instrument preferences', () => {
     const migrated = await db.Musician.findById(old.body.id).lean();
     expect(migrated!.groupPreferences.map((g) => String(g.groupId))).toEqual([band, choir]);
     expect(migrated!.groupPreferences.every((g) => g.instruments[0]!.instrumentId === flute)).toBe(true);
+  });
+});
+
+describe('email verification', () => {
+  it('holds a signup as pending: no session, tenant or user until verified', async () => {
+    const sent = await startSignup('verify-co', 'Verify Co');
+    const pending = await request(app)
+      .post('/api/v1/auth/signup')
+      .send({
+        organizationName: 'Verify Co',
+        slug: 'verify-co',
+        name: 'Verify Co Director',
+        email: 'owner@verify-co.example.org',
+        password: 'SuperSecret123',
+      })
+      .expect(202);
+    expect(pending.body).toMatchObject({ status: 'pending_verification', email: 'owner@verify-co.example.org' });
+    expect(pending.body.accessToken).toBeUndefined();
+    expect(pending.headers['set-cookie']).toBeUndefined();
+
+    const { Tenant, PlatformUser, PendingSignup } = await platform();
+    expect(await Tenant.exists({ slug: 'verify-co' })).toBeNull();
+    expect(await PlatformUser.exists({ email: 'owner@verify-co.example.org' })).toBeNull();
+    expect(await PendingSignup.countDocuments({ email: 'owner@verify-co.example.org' })).toBe(1);
+    expect(sent.text).toContain('https://scoreassign.com/verify-email?token=');
+    await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'owner@verify-co.example.org', password: 'SuperSecret123' })
+      .expect(401);
+  });
+
+  it('verifies by code, provisions the workspace, signs in and sends the welcome email', async () => {
+    const sent = await startSignup('code-co', 'Code Co');
+    const email = 'owner@code-co.example.org';
+    await request(app).post('/api/v1/auth/verify-email').send({ email, code: '00000x' }).expect(400);
+
+    const { result, emails } = await captureEmails(() =>
+      request(app).post('/api/v1/auth/verify-email').send({ email, code: codeIn(sent.text) }).expect(201),
+    );
+    expect(result.body.tenant.slug).toBe('code-co');
+    expect(result.body.user).toMatchObject({ email, role: 'owner', name: 'Code Co Director' });
+    expect(result.headers['set-cookie']?.[0]).toContain('sa_refresh=');
+    await request(app)
+      .get('/api/v1/instruments')
+      .set({ Authorization: `Bearer ${result.body.accessToken}` })
+      .expect(200);
+
+    const welcome = emails.find((e) => e.to === email);
+    expect(welcome?.subject).toContain('Welcome');
+    expect(welcome?.text).toContain('Code Co');
+    expect(welcome?.text).toContain('https://code-co.scoreassign.com');
+
+    const { PendingSignup, PlatformUser } = await platform();
+    expect(await PendingSignup.countDocuments({ email })).toBe(0);
+    expect((await PlatformUser.findOne({ email }).lean())?.emailVerifiedAt).toBeInstanceOf(Date);
+    // The link is single-use: the pending record is gone.
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: linkToken(sent.text, 'verify-email') })
+      .expect(400);
+  });
+
+  it('rejects bad and expired tokens and locks the code after repeated misses', async () => {
+    await request(app).post('/api/v1/auth/verify-email').send({ token: 'not-a-real-token-at-all' }).expect(400);
+
+    const sent = await startSignup('expired-co', 'Expired Co');
+    const { PendingSignup, Tenant } = await platform();
+    await PendingSignup.updateOne(
+      { email: 'owner@expired-co.example.org' },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } },
+    );
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: linkToken(sent.text, 'verify-email') })
+      .expect(400);
+    expect(await Tenant.exists({ slug: 'expired-co' })).toBeNull();
+
+    const locked = await startSignup('locked-co', 'Locked Co');
+    const email = 'owner@locked-co.example.org';
+    const wrong = codeIn(locked.text) === '123456' ? '654321' : '123456';
+    for (let i = 0; i < 5; i += 1) {
+      await request(app).post('/api/v1/auth/verify-email').send({ email, code: wrong }).expect(400);
+    }
+    await request(app).post('/api/v1/auth/verify-email').send({ email, code: codeIn(locked.text) }).expect(400);
+  });
+
+  it('resends a fresh link and code, retiring the old ones', async () => {
+    const first = await startSignup('resend-co', 'Resend Co');
+    const email = 'owner@resend-co.example.org';
+    const { emails } = await captureEmails(() =>
+      request(app).post('/api/v1/auth/resend-verification').send({ email }).expect(204),
+    );
+    const second = emails.find((e) => e.to === email)!;
+    expect(linkToken(second.text, 'verify-email')).not.toBe(linkToken(first.text, 'verify-email'));
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: linkToken(first.text, 'verify-email') })
+      .expect(400);
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: linkToken(second.text, 'verify-email') })
+      .expect(201);
+
+    // Unknown addresses get the same answer and no email.
+    const unknown = await captureEmails(() =>
+      request(app).post('/api/v1/auth/resend-verification').send({ email: 'nobody@resend.example.org' }).expect(204),
+    );
+    expect(unknown.emails).toHaveLength(0);
+  });
+
+  it('returns 409 when the slug was claimed before verification', async () => {
+    const late = await startSignup('race-co', 'Race Co', 'late@race-co.example.org');
+    await signup('race-co', 'Race Co');
+    await request(app)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: linkToken(late.text, 'verify-email') })
+      .expect(409);
+    const { PendingSignup } = await platform();
+    expect(await PendingSignup.countDocuments({ email: 'late@race-co.example.org' })).toBe(0);
+  });
+
+  it('sends the welcome email when an invited user accepts', async () => {
+    const owner = await signup('invite-co', 'Invite Co');
+    const invited = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/team/invites')
+        .set(auth(owner))
+        .send({ email: 'player@invite-co.example.org', role: 'director' })
+        .expect(201),
+    );
+    const token = linkToken(invited.emails.find((e) => e.to === 'player@invite-co.example.org')!.text, 'accept-invite');
+    const { emails } = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/auth/accept-invite')
+        .send({ token, name: 'Pat Player', password: 'SuperSecret123' })
+        .expect(201),
+    );
+    const welcome = emails.find((e) => e.to === 'player@invite-co.example.org');
+    expect(welcome?.subject).toBe('Welcome to Invite Co on ScoreAssign');
+    expect(welcome?.text).toContain('https://invite-co.scoreassign.com');
+  });
+});
+
+describe('password reset', () => {
+  it('answers forgot-password and resend no sooner than the fixed minimum, registered or not', async () => {
+    const { config } = await import('../src/config.js');
+    await signup('timing-co', 'Timing Co');
+    const saved = config.AUTH_EMAIL_MIN_RESPONSE_MS;
+    config.AUTH_EMAIL_MIN_RESPONSE_MS = 300;
+    try {
+      for (const [url, email] of [
+        ['/api/v1/auth/forgot-password', 'ghost@example.org'],
+        ['/api/v1/auth/forgot-password', 'owner@timing-co.example.org'],
+        ['/api/v1/auth/resend-verification', 'ghost@example.org'],
+      ] as const) {
+        const started = Date.now();
+        await request(app).post(url).send({ email }).expect(204);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(295);
+      }
+    } finally {
+      config.AUTH_EMAIL_MIN_RESPONSE_MS = saved;
+    }
+  });
+
+  it('is enumeration-safe and resets the password, revoking every session', async () => {
+    const unknown = await captureEmails(() =>
+      request(app).post('/api/v1/auth/forgot-password').send({ email: 'ghost@example.org' }).expect(204),
+    );
+    expect(unknown.emails).toHaveLength(0);
+
+    await signup('reset-co', 'Reset Co');
+    const email = 'owner@reset-co.example.org';
+    const agent = request.agent(app);
+    await agent.post('/api/v1/auth/login').send({ email, password: 'SuperSecret123' }).expect(200);
+    await agent.post('/api/v1/auth/refresh').set('x-tenant-slug', 'reset-co').expect(200);
+
+    const { emails } = await captureEmails(() =>
+      request(app).post('/api/v1/auth/forgot-password').send({ email }).expect(204),
+    );
+    const sent = emails.find((e) => e.to === email)!;
+    expect(sent.text).toContain('https://scoreassign.com/reset-password?token=');
+    const token = linkToken(sent.text, 'reset-password');
+
+    await request(app).post('/api/v1/auth/reset-password').send({ token, password: 'short' }).expect(400);
+    await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token, password: 'BrandNewSecret456' })
+      .expect(204);
+
+    // Old sessions and the old password are gone; the token is single-use.
+    await agent.post('/api/v1/auth/refresh').set('x-tenant-slug', 'reset-co').expect(401);
+    await request(app).post('/api/v1/auth/login').send({ email, password: 'SuperSecret123' }).expect(401);
+    await request(app).post('/api/v1/auth/login').send({ email, password: 'BrandNewSecret456' }).expect(200);
+    await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token, password: 'AnotherSecret789' })
+      .expect(400);
+  });
+
+  it('rejects an expired reset token', async () => {
+    await signup('reset-exp', 'Reset Exp');
+    const email = 'owner@reset-exp.example.org';
+    const { emails } = await captureEmails(() =>
+      request(app).post('/api/v1/auth/forgot-password').send({ email }).expect(204),
+    );
+    const token = linkToken(emails.find((e) => e.to === email)!.text, 'reset-password');
+    const { PasswordResetToken } = await platform();
+    await PasswordResetToken.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+    await request(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token, password: 'BrandNewSecret456' })
+      .expect(400);
+  });
+});
+
+describe('email provider', () => {
+  it('posts to SendGrid when configured and falls back to logging without a key', async () => {
+    const { config } = await import('../src/config.js');
+    const { emailProvider } = await import('../src/services/email.js');
+    const saved = { provider: config.EMAIL_PROVIDER, key: config.SENDGRID_API_KEY };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }));
+    try {
+      config.EMAIL_PROVIDER = 'sendgrid';
+      config.SENDGRID_API_KEY = 'SG.test-key';
+      const provider = emailProvider();
+      expect(provider.name).toBe('sendgrid');
+      await provider.send({
+        to: 'someone@example.org',
+        subject: 'Hello',
+        text: 'Body',
+        attachments: [{ filename: 'a.pdf', contentType: 'application/pdf', content: Buffer.from('pdf') }],
+      });
+      const [url, init] = fetchSpy.mock.calls[0]!;
+      expect(url).toBe('https://api.sendgrid.com/v3/mail/send');
+      expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer SG.test-key');
+      expect(JSON.parse(init!.body as string)).toMatchObject({
+        personalizations: [{ to: [{ email: 'someone@example.org' }] }],
+        subject: 'Hello',
+        content: [{ type: 'text/plain', value: 'Body' }],
+        attachments: [{ filename: 'a.pdf', content: Buffer.from('pdf').toString('base64') }],
+      });
+
+      fetchSpy.mockResolvedValueOnce(new Response('bad', { status: 400 }));
+      await expect(provider.send({ to: 'x@example.org', subject: 's', text: 't' })).rejects.toThrow('400');
+
+      config.SENDGRID_API_KEY = '';
+      expect(emailProvider().name).toBe('log');
+    } finally {
+      config.EMAIL_PROVIDER = saved.provider;
+      config.SENDGRID_API_KEY = saved.key;
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe('adding parts', () => {
+  it('shows bulk-created parts on the board and rejects songs from another program', async () => {
+    const session = await signup('parts-co', 'Parts Co');
+    const api = (method: 'get' | 'post' | 'delete', url: string) =>
+      request(app)[method](`/api/v1${url}`).set(auth(session));
+    const flute = (await api('get', '/instruments').expect(200)).body.find((i: { name: string }) => i.name === 'C Flute').id;
+    const seasonId = (await api('get', '/seasons').expect(200)).body[0].id;
+    const other = (await api('post', '/seasons').send({ name: 'Spring' }).expect(201)).body.id;
+
+    // `librarySongId: null` is a plain new song, not a library copy.
+    const song = await api('post', `/seasons/${seasonId}/songs`)
+      .send({ title: 'Fresh Song', librarySongId: null })
+      .expect(201);
+    const created = await api('post', `/seasons/${seasonId}/parts/bulk`)
+      .send({ songId: song.body.id, instrumentId: flute, count: 3 })
+      .expect(201);
+    expect(created.body.created).toBe(3);
+
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const onSong = board.body.parts.filter((p: { songId: string }) => p.songId === song.body.id);
+    expect(onSong.map((p: { partLabel: string }) => p.partLabel)).toEqual(['1st', '2nd', '3rd']);
+    expect(board.body.songs.map((s: { id: string }) => s.id)).toContain(song.body.id);
+
+    // Asking for more adds only the missing numbers instead of failing halfway.
+    const more = await api('post', `/seasons/${seasonId}/parts/bulk`)
+      .send({ songId: song.body.id, instrumentId: flute, count: 4 })
+      .expect(201);
+    expect(more.body).toEqual({ created: 1, skipped: 3 });
+    await api('post', `/seasons/${seasonId}/parts/bulk`)
+      .send({ songId: song.body.id, instrumentId: flute, count: 2 })
+      .expect(409);
+
+    // A song from a different (or no) program would create invisible parts.
+    await api('post', `/seasons/${other}/parts/bulk`)
+      .send({ songId: song.body.id, instrumentId: flute, count: 1 })
+      .expect(400);
+    await api('post', `/seasons/${seasonId}/parts/bulk`)
+      .send({ songId: '000000000000000000000000', instrumentId: flute, count: 1 })
+      .expect(400);
+    await api('post', `/seasons/${seasonId}/parts`)
+      .send({ songId: song.body.id, instrumentId: '000000000000000000000000', partNumber: 9 })
+      .expect(400);
+    const otherBoard = await api('get', `/seasons/${other}/board`).expect(200);
+    expect(otherBoard.body.parts).toHaveLength(0);
   });
 });
