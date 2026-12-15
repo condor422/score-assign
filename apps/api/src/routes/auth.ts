@@ -271,8 +271,7 @@ authRouter.post(
       pending.codeAttempts = 0;
       pending.expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS);
       await pending.save();
-      // Not awaited: delivery time must not reveal which addresses are pending.
-      void sendQuietly(verificationEmail({ to: pending.email, name: pending.name, token, code }));
+      await sendQuietly(verificationEmail({ to: pending.email, name: pending.name, token, code }));
     }
     res.status(204).end();
   }),
@@ -293,8 +292,7 @@ authRouter.post(
         tokenHash: hash,
         expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
       });
-      // Not awaited: delivery time must not reveal which addresses have accounts.
-      void sendQuietly(passwordResetEmail({ to: user.email, name: user.name, token }));
+      await sendQuietly(passwordResetEmail({ to: user.email, name: user.name, token }));
     }
     res.status(204).end();
   }),
