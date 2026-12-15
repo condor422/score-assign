@@ -93,8 +93,8 @@ export async function apiUpload<T>(path: string, file: File): Promise<T> {
 }
 
 /** Fetches an authenticated file download. */
-export async function apiBlob(path: string): Promise<Blob> {
-  const response = await fetch(`/api/v1${path}`, { headers: authHeaders(accessToken), credentials: 'include' });
+export async function apiBlob(path: string, token: string | null = accessToken): Promise<Blob> {
+  const response = await fetch(`/api/v1${path}`, { headers: authHeaders(token), credentials: 'include' });
   if (!response.ok) throw await failure(response);
   return response.blob();
 }

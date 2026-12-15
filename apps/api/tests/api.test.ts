@@ -92,6 +92,7 @@ beforeAll(async () => {
   process.env.STORAGE_PROVIDER = 'local';
   // Every scenario signs up from the same address; keep the limiter out of the way.
   process.env.AUTH_RATE_LIMIT = '10000';
+  process.env.AUTH_EMAIL_MIN_RESPONSE_MS = '0';
   process.env.LOCAL_STORAGE_DIR = mkdtempSync(path.join(tmpdir(), 'score-assign-uploads-'));
 
   const { connect } = await import('../src/db/connection.js');
@@ -1241,6 +1242,77 @@ describe('song library', () => {
       spy.mockRestore();
     }
   });
+
+  it('links to the musician portal instead of attaching PDFs over the size limit', async () => {
+    const { api, flute, librarySongId, seasonId } = await setup('library-big');
+    const uploaded = await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=2`)
+      .attach('file', PDF, { filename: 'flute2.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/library/songs/${librarySongId}/files?instrumentId=${flute}&partNumber=1`)
+      .attach('file', PDF, { filename: 'flute1.pdf', contentType: 'application/pdf' })
+      .expect(201);
+    await api('post', `/seasons/${seasonId}/songs`).send({ librarySongId }).expect(201);
+    const musician = await api('post', '/musicians')
+      .send({ name: 'Ben', email: 'ben@library-big.example.org', instruments: [{ instrumentId: flute, rank: 1 }] })
+      .expect(201);
+    const board = await api('get', `/seasons/${seasonId}/board`).expect(200);
+    const flute2 = board.body.parts.find((p: { instrumentId: string; partNumber: number }) => p.instrumentId === flute && p.partNumber === 2);
+    await api('post', `/seasons/${seasonId}/assignments`).send({ partId: flute2.id, musicianId: musician.body.id }).expect(201);
+
+    const { config } = await import('../src/config.js');
+    const { logger } = await import('../src/logger.js');
+    const saved = config.EMAIL_MAX_ATTACHMENT_BYTES;
+    config.EMAIL_MAX_ATTACHMENT_BYTES = PDF.length - 1;
+    const spy = vi.spyOn(logger, 'info');
+    try {
+      await api('post', `/seasons/${seasonId}/notify`).send({}).expect(200);
+      const email = spy.mock.calls
+        .map(([payload]) => payload as { to?: string; text?: string; attachments?: unknown[] })
+        .find((payload) => payload?.to === 'ben@library-big.example.org');
+      expect(email?.attachments).toEqual([]);
+      expect(email?.text).toContain('too large to attach');
+      expect(email?.text).toContain('https://library-big.scoreassign.com/musician');
+    } finally {
+      spy.mockRestore();
+      config.EMAIL_MAX_ATTACHMENT_BYTES = saved;
+    }
+
+    // The portal lists and serves only the PDFs for parts the musician holds.
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { createOpaqueToken } = await import('../src/services/tokens.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'library-big' });
+    const db = getTenantModels(tenant!.dbName);
+    const { token, hash } = createOpaqueToken();
+    await db.MusicianLoginToken.create({
+      musicianId: musician.body.id,
+      tokenHash: hash,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const verified = await request(app)
+      .post('/api/v1/musician-auth/verify')
+      .set('x-tenant-slug', 'library-big')
+      .send({ token })
+      .expect(200);
+    const bearer = { Authorization: `Bearer ${verified.body.accessToken}` };
+    const myParts = await request(app).get('/api/v1/musician/my-parts').set(bearer).expect(200);
+    expect(myParts.body.assignments[0].files).toEqual([{ id: uploaded.body.id, filename: 'flute2.pdf' }]);
+    const download = await request(app)
+      .get(`/api/v1/musician/files/${uploaded.body.id}/download`)
+      .set(bearer)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(Buffer.compare(download.body as Buffer, PDF)).toBe(0);
+    const others = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string; filename: string }[];
+    const flute1 = others.find((f) => f.filename === 'flute1.pdf')!;
+    await request(app).get(`/api/v1/musician/files/${flute1.id}/download`).set(bearer).expect(404);
+  });
 });
 
 describe('per-group instrument preferences', () => {
@@ -1443,6 +1515,26 @@ describe('email verification', () => {
 });
 
 describe('password reset', () => {
+  it('answers forgot-password and resend no sooner than the fixed minimum, registered or not', async () => {
+    const { config } = await import('../src/config.js');
+    await signup('timing-co', 'Timing Co');
+    const saved = config.AUTH_EMAIL_MIN_RESPONSE_MS;
+    config.AUTH_EMAIL_MIN_RESPONSE_MS = 300;
+    try {
+      for (const [url, email] of [
+        ['/api/v1/auth/forgot-password', 'ghost@example.org'],
+        ['/api/v1/auth/forgot-password', 'owner@timing-co.example.org'],
+        ['/api/v1/auth/resend-verification', 'ghost@example.org'],
+      ] as const) {
+        const started = Date.now();
+        await request(app).post(url).send({ email }).expect(204);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(295);
+      }
+    } finally {
+      config.AUTH_EMAIL_MIN_RESPONSE_MS = saved;
+    }
+  });
+
   it('is enumeration-safe and resets the password, revoking every session', async () => {
     const unknown = await captureEmails(() =>
       request(app).post('/api/v1/auth/forgot-password').send({ email: 'ghost@example.org' }).expect(204),

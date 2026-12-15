@@ -169,6 +169,8 @@ export function assignmentNoticeEmail(params: {
   tenantName: string;
   lines: string[];
   attachments?: EmailAttachment[];
+  /** Where to download the part music when it was too large to attach. */
+  downloadUrl?: string;
 }): EmailMessage {
   const attached = params.attachments ?? [];
   return {
@@ -178,6 +180,9 @@ export function assignmentNoticeEmail(params: {
       `Hi ${params.musicianName},\n\nYou have been assigned the following parts:\n\n` +
       params.lines.map((l) => `  - ${l}`).join('\n') +
       (attached.length > 0 ? `\n\nYour part music is attached (${attached.length} PDF${attached.length === 1 ? '' : 's'}).` : '') +
+      (params.downloadUrl
+        ? `\n\nYour part music is too large to attach. Download it from your parts page: ${params.downloadUrl}`
+        : '') +
       '\n\nPlease sign in to confirm.\n',
     ...(attached.length > 0 ? { attachments: attached } : {}),
   };

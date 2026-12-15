@@ -259,5 +259,7 @@ export interface MyParts {
     confirmation: 'pending' | 'accepted' | 'declined';
     /** Groups the part is played for; empty when the program has no groups. */
     groupIds: string[];
+    /** Part music PDFs from the library. */
+    files: { id: string; filename: string }[];
   }[];
 }

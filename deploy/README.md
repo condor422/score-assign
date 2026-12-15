@@ -89,6 +89,8 @@ are written to the log unless SendGrid is enabled:
 | `EMAIL_PROVIDER` | `log` (default) or `sendgrid` |
 | `EMAIL_FROM` | Sender address; must be a verified SendGrid sender |
 | `SENDGRID_API_KEY` | SendGrid API key with Mail Send access. When missing, the API logs a warning and keeps logging emails instead of sending them |
+| `EMAIL_MAX_ATTACHMENT_BYTES` | Total part-PDF size an assignment email may attach (default 20 MiB, under SendGrid's 30 MB limit after encoding). Larger bundles get a link to the musician portal, where the PDFs can be downloaded |
+| `AUTH_EMAIL_MIN_RESPONSE_MS` | Minimum time forgot-password and resend-verification take to answer (default 1500 ms), so the response time does not reveal registered addresses |
 
 To enable it, store the key as a secret, grant the runtime account access as
 above, and add `SENDGRID_API_KEY=sendgrid-api-key:latest` to `--set-secrets` and

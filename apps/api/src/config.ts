@@ -25,10 +25,15 @@ const schema = z.object({
   TRIAL_DAYS: z.coerce.number().int().default(7),
   // Requests per IP per 15 minutes on each sign-in, signup and email-sending auth route.
   AUTH_RATE_LIMIT: z.coerce.number().int().min(1).default(30),
+  // Floor for forgot-password/resend responses so timing does not reveal registered emails.
+  AUTH_EMAIL_MIN_RESPONSE_MS: z.coerce.number().int().min(0).default(1500),
   // "log" writes emails to stdout; "sendgrid" sends them (falls back to log without a key).
   EMAIL_PROVIDER: z.enum(['log', 'sendgrid']).default('log'),
   EMAIL_FROM: z.string().default('no-reply@scoreassign.com'),
   SENDGRID_API_KEY: z.string().default(''),
+  // Part PDFs above this total are linked from the musician portal instead of attached
+  // (SendGrid caps a message at 30 MB after base64 encoding).
+  EMAIL_MAX_ATTACHMENT_BYTES: z.coerce.number().int().min(0).default(20 * 1024 * 1024),
   // Part PDFs. "local" keeps them on disk (development only); "gcs" uses a
   // Cloud Storage bucket, see deploy/setup-storage.sh.
   STORAGE_PROVIDER: z.enum(['local', 'gcs']).default('local'),

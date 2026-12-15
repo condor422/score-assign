@@ -13,6 +13,7 @@ import { assignmentNoticeEmail, emailProvider, type EmailAttachment } from '../s
 import { songGroupIds } from '../services/groups.js';
 import { objectStorage } from '../services/storage.js';
 import { recordAudit } from '../services/audit.js';
+import { config } from '../config.js';
 
 export const assignmentsRouter = Router();
 assignmentsRouter.use(requireAuth);
@@ -309,23 +310,21 @@ assignmentsRouter.post(
       filesByPart.set(key, [...(filesByPart.get(key) ?? []), file]);
     }
     // Each musician gets the PDFs tagged with the parts they hold.
-    const attachmentsFor = async (held: typeof assignments): Promise<EmailAttachment[]> => {
-      const result: EmailAttachment[] = [];
-      for (const a of held) {
+    const filesFor = (held: typeof assignments): typeof files =>
+      held.flatMap((a) => {
         const part = partById.get(String(a.partId));
         const song = part ? songById.get(String(part.songId)) : undefined;
-        if (!part || !song?.librarySongId) continue;
-        const key = `${String(song.librarySongId)}:${String(part.instrumentId)}:${part.partNumber}`;
-        for (const file of filesByPart.get(key) ?? []) {
-          result.push({
-            filename: file.filename,
-            contentType: 'application/pdf',
-            content: await storage.read(file.objectKey),
-          });
-        }
+        if (!part || !song?.librarySongId) return [];
+        return filesByPart.get(`${String(song.librarySongId)}:${String(part.instrumentId)}:${part.partNumber}`) ?? [];
+      });
+    const readAll = async (list: typeof files): Promise<EmailAttachment[]> => {
+      const result: EmailAttachment[] = [];
+      for (const file of list) {
+        result.push({ filename: file.filename, contentType: 'application/pdf', content: await storage.read(file.objectKey) });
       }
       return result;
     };
+    const portalUrl = `https://${tenant.slug}.${config.APP_ROOT_DOMAIN}/musician`;
 
     let sent = 0;
     for (const musician of musicians) {
@@ -340,13 +339,15 @@ assignmentsRouter.post(
         })
         .filter((l): l is string => Boolean(l));
       if (lines.length === 0) continue;
+      const heldFiles = filesFor(held);
+      const tooLarge = heldFiles.reduce((sum, f) => sum + f.size, 0) > config.EMAIL_MAX_ATTACHMENT_BYTES;
       await mailer.send(
         assignmentNoticeEmail({
           to: musician.email,
           musicianName: musician.name,
           tenantName: tenant.name,
           lines,
-          attachments: await attachmentsFor(held),
+          ...(tooLarge ? { downloadUrl: portalUrl } : { attachments: await readAll(heldFiles) }),
         }),
       );
       sent += 1;

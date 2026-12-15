@@ -10,6 +10,8 @@ import {
 import { requireMusician, resolvePublicTenant, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound, unauthorized } from '../middleware/errors.js';
 import { emailProvider, magicLinkEmail } from '../services/email.js';
+import { objectStorage } from '../services/storage.js';
+import type { SongFileDoc, TenantModels } from '../models/tenant.js';
 import { songGroupIds } from '../services/groups.js';
 import { createOpaqueToken, hashToken, signMusicianToken } from '../services/tokens.js';
 
@@ -77,6 +79,32 @@ musicianAuthRouter.post(
   }),
 );
 
+/** The library PDFs for the parts these assignments hold, each tagged with the matching part ids. */
+async function heldFiles(
+  db: TenantModels,
+  assignments: { partId: Types.ObjectId }[],
+): Promise<(SongFileDoc & { partIds: string[] })[]> {
+  const parts = await db.Part.find({ _id: { $in: assignments.map((a) => a.partId) } }).lean();
+  const songs = await db.Song.find({ _id: { $in: parts.map((p) => p.songId) }, librarySongId: { $ne: null } }).lean();
+  const librarySongBySong = new Map(songs.map((s) => [String(s._id), String(s.librarySongId)]));
+  const keyOf = (librarySongId: string, instrumentId: Types.ObjectId, partNumber: number) =>
+    `${librarySongId}:${String(instrumentId)}:${partNumber}`;
+  const partIdsByKey = new Map<string, string[]>();
+  for (const part of parts) {
+    const librarySongId = librarySongBySong.get(String(part.songId));
+    if (!librarySongId) continue;
+    const key = keyOf(librarySongId, part.instrumentId, part.partNumber);
+    partIdsByKey.set(key, [...(partIdsByKey.get(key) ?? []), String(part._id)]);
+  }
+  const files = await db.SongFile.find({ librarySongId: { $in: songs.map((s) => s.librarySongId) } })
+    .sort({ createdAt: 1 })
+    .lean();
+  return files.flatMap((file) => {
+    const partIds = partIdsByKey.get(keyOf(String(file.librarySongId), file.instrumentId, file.partNumber));
+    return partIds ? [{ ...file, partIds }] : [];
+  });
+}
+
 export const musicianPortalRouter = Router();
 musicianPortalRouter.use(requireMusician);
 
@@ -89,12 +117,13 @@ musicianPortalRouter.get(
     if (!musician) throw notFound('Musician not found');
 
     const assignments = await db.Assignment.find({ musicianId }).lean();
-    const [parts, songs, instruments, seasons, groups] = await Promise.all([
+    const [parts, songs, instruments, seasons, groups, files] = await Promise.all([
       db.Part.find({ _id: { $in: assignments.map((a) => a.partId) } }).lean(),
       db.Song.find({}).lean(),
       db.Instrument.find({}).lean(),
       db.Season.find({}).lean(),
       db.Group.find({}).sort({ name: 1 }).lean(),
+      heldFiles(db, assignments),
     ]);
     const partById = new Map(parts.map((p) => [String(p._id), p]));
     const songById = new Map(songs.map((s) => [String(s._id), s]));
@@ -125,6 +154,9 @@ musicianPortalRouter.get(
           partLabel: ordinalPartLabel(part.partNumber),
           confirmation: a.confirmation.status,
           groupIds: groupsFor(String(part.songId), String(a.seasonId)),
+          files: files
+            .filter((f) => f.partIds.includes(String(part._id)))
+            .map((f) => ({ id: String(f._id), filename: f.filename })),
         };
       })
       .filter((a): a is NonNullable<typeof a> => a !== null);
@@ -143,6 +175,23 @@ musicianPortalRouter.get(
         .map((g) => ({ id: String(g._id), name: g.name })),
       assignments: rows,
     });
+  }),
+);
+
+/** Part PDFs for an assigned part; e.g. when they were too large to email. */
+musicianPortalRouter.get(
+  '/files/:fileId/download',
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const musicianId = new Types.ObjectId(req.musicianAuth!.musicianId);
+    const files = await heldFiles(db, await db.Assignment.find({ musicianId }).lean());
+    const file = files.find((f) => String(f._id) === req.params.fileId);
+    if (!file) throw notFound('File not found');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename.replace(/["\\\r\n]/g, '')}"`);
+    const stream = objectStorage().stream(file.objectKey);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   }),
 );
 
