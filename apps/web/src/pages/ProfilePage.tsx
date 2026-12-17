@@ -113,7 +113,7 @@ export function ProfilePage(): JSX.Element {
   const user = data?.user;
   const tenant = data?.tenant;
   const subscription = data?.subscription ?? null;
-  const currentPlan = session?.tenant.plan ?? tenant?.plan ?? 'free';
+  const currentPlan = tenant?.plan ?? session?.tenant.plan ?? 'free';
   const limits = tenant?.limits ?? session?.tenant.limits;
 
   let trialLabel = 'Not on trial';

@@ -1742,6 +1742,10 @@ describe('user profile', () => {
     const profile = await request(app).get('/api/v1/profile').set(auth(session)).expect(200);
     expect(profile.body.user.name).toBe('Jordan Director');
     expect(profile.body.user.email).toBe('owner@profile-co.example.org');
+
+    // Session refresh (/auth/me) must succeed and reflect the updated name.
+    const me = await request(app).get('/api/v1/auth/me').set(auth(session)).expect(200);
+    expect(me.body.user.name).toBe('Jordan Director');
   });
 
   it('changes password, rejects wrong current password, and invalidates other sessions', async () => {

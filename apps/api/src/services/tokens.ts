@@ -25,7 +25,12 @@ function signOptions(ttl: string): SignOptions {
 }
 
 export function signAccessToken(claims: AccessTokenClaims): string {
-  return jwt.sign(claims, config.JWT_ACCESS_SECRET, signOptions(config.ACCESS_TOKEN_TTL));
+  const { sub, email, tenantId, tenantSlug, role, isPlatformAdmin } = claims;
+  return jwt.sign(
+    { sub, email, tenantId, tenantSlug, role, isPlatformAdmin },
+    config.JWT_ACCESS_SECRET,
+    signOptions(config.ACCESS_TOKEN_TTL),
+  );
 }
 
 export function verifyAccessToken(token: string): AccessTokenClaims {
