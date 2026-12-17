@@ -121,7 +121,7 @@ export function ProfilePage(): JSX.Element {
     trialLabel = tenant.trialExpired
       ? `Trial expired on ${formatDate(tenant.trialEndsAt)}`
       : `Trial active until ${formatDate(tenant.trialEndsAt)}`;
-  } else if (tenant?.trialEndsAt) {
+  } else if (tenant?.trialEndsAt && new Date(tenant.trialEndsAt) <= new Date()) {
     trialLabel = `Trial ended ${formatDate(tenant.trialEndsAt)}`;
   }
 
