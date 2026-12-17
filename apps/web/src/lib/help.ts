@@ -5,6 +5,7 @@ export type HelpTopic =
   | 'assignments'
   | 'form'
   | 'billing'
+  | 'profile'
   | 'sign-in'
   | 'sign-up'
   | 'intake'
@@ -202,6 +203,24 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Discount codes',
         body: [
           'Enter a code and press Apply to preview the price before you check out. Students, teachers and 501(c)(3) ensembles qualify for a discount.',
+        ],
+      },
+    ],
+  },
+  profile: {
+    title: 'Profile',
+    summary: 'View your account, workspace plan and limits, and update your name or password.',
+    sections: [
+      {
+        heading: 'Account details',
+        body: [
+          'Update your display name at any time. Your email address is read-only.',
+        ],
+      },
+      {
+        heading: 'Password and sessions',
+        body: [
+          'Changing your password requires your current password and signs out all other active sessions.',
         ],
       },
     ],
