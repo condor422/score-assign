@@ -1743,9 +1743,10 @@ describe('user profile', () => {
     expect(profile.body.user.name).toBe('Jordan Director');
     expect(profile.body.user.email).toBe('owner@profile-co.example.org');
 
-    // Session refresh (/auth/me) must succeed and reflect the updated name.
+    // Session refresh (/auth/me) must succeed, reflect the updated name, and not extend the bearer token.
     const me = await request(app).get('/api/v1/auth/me').set(auth(session)).expect(200);
     expect(me.body.user.name).toBe('Jordan Director');
+    expect(me.body.accessToken).toBe(session.accessToken);
   });
 
   it('changes password, rejects wrong current password, and invalidates other sessions', async () => {
