@@ -63,6 +63,16 @@ export const acceptInviteSchema = z.object({
   password: passwordSchema,
 });
 
+/** Profile edits are limited to display name; email cannot be changed. */
+export const updateProfileSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: passwordSchema,
+});
+
 const groupIdsSchema = z.array(z.string().min(1)).max(50);
 
 /** A reusable ensemble within a workspace, e.g. "Monday group". */

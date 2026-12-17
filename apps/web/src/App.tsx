@@ -10,6 +10,7 @@ import { MusiciansPage } from './pages/MusiciansPage';
 import { AssignmentBoardPage } from './pages/AssignmentBoardPage';
 import { FormBuilderPage } from './pages/FormBuilderPage';
 import { BillingPage } from './pages/BillingPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
 import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
@@ -67,6 +68,7 @@ export function App(): JSX.Element {
           <Route path="assignments" element={<AssignmentBoardPage />} />
           <Route path="form" element={<FormBuilderPage />} />
           <Route path="billing" element={<BillingPage />} />
+          <Route path="profile" element={<ProfilePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (

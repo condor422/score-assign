@@ -20,6 +20,45 @@ export interface SessionResponse {
   };
 }
 
+export interface ProfileMembership {
+  tenantId: string;
+  slug: string;
+  name: string;
+  role: 'owner' | 'admin' | 'director' | 'viewer';
+}
+
+export interface ProfileSubscription {
+  id: string;
+  planKey: 'free' | 'monthly' | 'annual';
+  status: string;
+  listPriceCents: number;
+  discountCents: number;
+  amountCents: number;
+  currentPeriodEnd: string | null;
+}
+
+export interface ProfileResponse {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: 'owner' | 'admin' | 'director' | 'viewer';
+    emailVerifiedAt: string | null;
+    lastLoginAt: string | null;
+    memberships: ProfileMembership[];
+  };
+  tenant: {
+    name: string;
+    slug: string;
+    status: string;
+    plan: 'free' | 'monthly' | 'annual';
+    trialEndsAt: string | null;
+    trialExpired: boolean;
+    limits: { maxParts: number; maxMusicians: number; maxSongs: number; maxSeats: number };
+  };
+  subscription: ProfileSubscription | null;
+}
+
 export interface Instrument {
   id: string;
   name: string;

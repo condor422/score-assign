@@ -1672,3 +1672,122 @@ describe('adding parts', () => {
     expect(otherBoard.body.parts).toHaveLength(0);
   });
 });
+
+describe('user profile', () => {
+  it('returns user info, memberships, tenant plan/limits and subscription', async () => {
+    await request(app).get('/api/v1/profile').expect(401);
+
+    const session = await signup('profile-co', 'Profile Co');
+    const initial = await request(app).get('/api/v1/profile').set(auth(session)).expect(200);
+    expect(initial.body.user).toMatchObject({
+      name: 'Profile Co Director',
+      email: 'owner@profile-co.example.org',
+      role: 'owner',
+    });
+    expect(initial.body.user.emailVerifiedAt).toBeTruthy();
+    expect(initial.body.user.memberships).toEqual([
+      expect.objectContaining({ slug: 'profile-co', name: 'Profile Co', role: 'owner' }),
+    ]);
+    expect(initial.body.tenant).toMatchObject({
+      name: 'Profile Co',
+      slug: 'profile-co',
+      status: 'trialing',
+      plan: 'free',
+      trialExpired: false,
+    });
+    expect(initial.body.tenant.limits).toMatchObject({
+      maxParts: expect.any(Number),
+      maxMusicians: expect.any(Number),
+      maxSongs: expect.any(Number),
+      maxSeats: expect.any(Number),
+    });
+    expect(initial.body.subscription).toBeNull();
+
+    // Activate a subscription and confirm GET /profile reflects it.
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(session))
+      .send({ planKey: 'annual' })
+      .expect(201);
+
+    const withSub = await request(app).get('/api/v1/profile').set(auth(session)).expect(200);
+    expect(withSub.body.tenant).toMatchObject({ plan: 'annual', status: 'active' });
+    expect(withSub.body.subscription).toMatchObject({
+      planKey: 'annual',
+      status: 'active',
+    });
+    expect(withSub.body.subscription.currentPeriodEnd).toBeTruthy();
+  });
+
+  it('updates display name while ignoring email changes', async () => {
+    const session = await signIn('profile-co');
+
+    // Missing name is rejected even if email is supplied.
+    await request(app)
+      .patch('/api/v1/profile')
+      .set(auth(session))
+      .send({ email: 'other@profile-co.example.org' })
+      .expect(400);
+
+    const updated = await request(app)
+      .patch('/api/v1/profile')
+      .set(auth(session))
+      .send({ name: 'Jordan Director', email: 'other@profile-co.example.org' })
+      .expect(200);
+    expect(updated.body).toMatchObject({
+      name: 'Jordan Director',
+      email: 'owner@profile-co.example.org',
+    });
+
+    const profile = await request(app).get('/api/v1/profile').set(auth(session)).expect(200);
+    expect(profile.body.user.name).toBe('Jordan Director');
+    expect(profile.body.user.email).toBe('owner@profile-co.example.org');
+
+    // Session refresh (/auth/me) must succeed, reflect the updated name, and not extend the bearer token.
+    const me = await request(app).get('/api/v1/auth/me').set(auth(session)).expect(200);
+    expect(me.body.user.name).toBe('Jordan Director');
+    expect(me.body.accessToken).toBe(session.accessToken);
+  });
+
+  it('changes password, rejects wrong current password, and invalidates other sessions', async () => {
+    const email = 'owner@profile-co.example.org';
+    const otherDevice = request.agent(app);
+    await otherDevice
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'SuperSecret123', tenantSlug: 'profile-co' })
+      .expect(200);
+
+    const session = await signIn('profile-co');
+
+    // Wrong current password is rejected.
+    await request(app)
+      .post('/api/v1/profile/change-password')
+      .set(auth(session))
+      .send({ currentPassword: 'WrongPassword123', newPassword: 'BrandNewPassword456' })
+      .expect(400);
+
+    // Weak new password is rejected.
+    await request(app)
+      .post('/api/v1/profile/change-password')
+      .set(auth(session))
+      .send({ currentPassword: 'SuperSecret123', newPassword: 'short' })
+      .expect(400);
+
+    // Valid change succeeds and revokes refresh tokens for other sessions.
+    await request(app)
+      .post('/api/v1/profile/change-password')
+      .set(auth(session))
+      .send({ currentPassword: 'SuperSecret123', newPassword: 'BrandNewPassword456' })
+      .expect(204);
+
+    await otherDevice.post('/api/v1/auth/refresh').set('x-tenant-slug', 'profile-co').expect(401);
+    await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'SuperSecret123', tenantSlug: 'profile-co' })
+      .expect(401);
+    await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'BrandNewPassword456', tenantSlug: 'profile-co' })
+      .expect(200);
+  });
+});

@@ -115,9 +115,14 @@ function setRefreshCookie(res: Response, token: string): void {
   res.cookie(REFRESH_COOKIE, token, refreshCookieOptions());
 }
 
-function sessionPayload(user: PlatformUserDoc, tenant: TenantDoc, claims: AccessTokenClaims) {
+function sessionPayload(
+  user: PlatformUserDoc,
+  tenant: TenantDoc,
+  claims: AccessTokenClaims,
+  accessToken: string = signAccessToken(claims),
+) {
   return {
-    accessToken: signAccessToken(claims),
+    accessToken,
     user: { id: String(user._id), name: user.name, email: user.email, role: claims.role },
     tenant: {
       id: String(tenant._id),
@@ -443,7 +448,10 @@ authRouter.get(
     const { PlatformUser } = platformModels(getBaseConnection());
     const user = await PlatformUser.findById(req.auth!.sub);
     if (!user || !req.tenant) throw unauthorized();
-    res.json(sessionPayload(user, req.tenant, req.auth!));
+    // Return the caller's existing bearer token so /me refreshes user/tenant
+    // state without extending the access token's lifetime.
+    const token = req.headers.authorization!.slice('Bearer '.length).trim();
+    res.json(sessionPayload(user, req.tenant, req.auth!, token));
   }),
 );
 

@@ -13,6 +13,7 @@ const navItems = [
   { to: '/assignments', label: 'Assignments' },
   { to: '/form', label: 'Intake form' },
   { to: '/billing', label: 'Plan' },
+  { to: '/profile', label: 'Profile' },
 ];
 
 const topicByPath: Record<string, HelpTopic> = {
@@ -21,6 +22,7 @@ const topicByPath: Record<string, HelpTopic> = {
   '/assignments': 'assignments',
   '/form': 'form',
   '/billing': 'billing',
+  '/profile': 'profile',
 };
 
 export function AppLayout(): JSX.Element {
@@ -40,13 +42,30 @@ export function AppLayout(): JSX.Element {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn border border-gold/60 text-champagne hover:bg-white/10"
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-3">
+            {session ? (
+              <NavLink
+                to="/profile"
+                className={({ isActive }) =>
+                  clsx(
+                    'rounded-md px-3 py-1.5 text-right transition',
+                    isActive ? 'bg-white/15 ring-1 ring-gold/60' : 'hover:bg-white/10',
+                  )
+                }
+                title="Profile"
+              >
+                <p className="text-sm font-medium leading-tight text-ivory">{session.user.name}</p>
+                <p className="text-xs leading-tight text-champagne/80">{session.user.email}</p>
+              </NavLink>
+            ) : null}
+            <button
+              type="button"
+              className="btn border border-gold/60 text-champagne hover:bg-white/10"
+              onClick={() => void signOut()}
+            >
+              Sign out
+            </button>
+          </div>
         </div>
         <nav className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 pb-2 text-sm">
           {navItems.map((item) => (
