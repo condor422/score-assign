@@ -31,8 +31,9 @@ export function ProfilePage(): JSX.Element {
   const { session, refresh, signOut } = useSession();
 
   const profile = useQuery({
-    queryKey: ['profile'],
+    queryKey: ['profile', session?.user.id, session?.tenant.id],
     queryFn: () => api<ProfileResponse>('/profile'),
+    enabled: Boolean(session),
   });
 
   const [name, setName] = useState(session?.user.name ?? '');
