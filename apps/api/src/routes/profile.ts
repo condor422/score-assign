@@ -1,11 +1,20 @@
 import { Router, type Request } from 'express';
 import argon2 from 'argon2';
+import rateLimit from 'express-rate-limit';
 import { changePasswordSchema, updateProfileSchema } from '@score-assign/shared';
+import { config } from '../config.js';
 import { getBaseConnection } from '../db/connection.js';
 import { platformModels } from '../models/platform.js';
 import { requireAuth } from '../middleware/context.js';
 import { asyncRoute, badRequest, unauthorized } from '../middleware/errors.js';
 import { effectiveLimits, isTrialExpired } from '../middleware/entitlements.js';
+
+const passwordChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: config.AUTH_RATE_LIMIT,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 export const profileRouter = Router();
 profileRouter.use(requireAuth);
@@ -92,6 +101,7 @@ profileRouter.patch(
  */
 profileRouter.post(
   '/change-password',
+  passwordChangeLimiter,
   asyncRoute(async (req: Request, res) => {
     const input = changePasswordSchema.parse(req.body);
     const { PlatformUser, RefreshToken } = platformModels(getBaseConnection());
