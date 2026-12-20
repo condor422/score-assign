@@ -6,6 +6,7 @@ import {
   closestCenter,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core';
 import {
@@ -109,6 +110,30 @@ function hasAnswerValue(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   return true;
 }
+
+const questionCollisionDetection: CollisionDetection = (args) => {
+  if (args.pointerCoordinates) {
+    return closestCenter(args);
+  }
+  const initialTop = args.active.rect.current.initial?.top;
+  if (initialTop === undefined || args.collisionRect.top === initialTop) {
+    return closestCenter(args);
+  }
+  const movingDown = args.collisionRect.top > initialTop;
+  const collisions = [];
+  for (const droppableContainer of args.droppableContainers) {
+    const rect = args.droppableRects.get(droppableContainer.id);
+    if (!rect) continue;
+    const distance = movingDown
+      ? Math.abs(args.collisionRect.bottom - rect.bottom)
+      : Math.abs(args.collisionRect.top - rect.top);
+    collisions.push({
+      id: droppableContainer.id,
+      data: { droppableContainer, value: distance },
+    });
+  }
+  return collisions.sort((a, b) => a.data.value - b.data.value);
+};
 
 interface SortableQuestionCardProps {
   field: PublicFormField;
@@ -755,7 +780,11 @@ export function FormBuilderPage(): JSX.Element {
             </button>
           ) : null}
         </div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={questionCollisionDetection}
+          onDragEnd={handleDragEnd}
+        >
           <SortableContext
             items={draft.fields.map((field) => field.key)}
             strategy={verticalListSortingStrategy}
