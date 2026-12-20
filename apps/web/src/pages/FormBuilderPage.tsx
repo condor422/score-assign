@@ -47,9 +47,17 @@ function hasOptionsEditor(field: PublicFormField): boolean {
   );
 }
 
-function getOptionValidationError(options: { value: string; label: string }[]): string | null {
+function getOptionValidationError(field: PublicFormField): string | null {
+  if (
+    (field.type === 'radio' || field.type === 'checkbox') &&
+    field.required &&
+    field.enabled !== false &&
+    field.options.length === 0
+  ) {
+    return 'Add at least one option for a required question.';
+  }
   const seen = new Set<string>();
-  for (const option of options) {
+  for (const option of field.options) {
     const value = option.value.trim();
     const label = option.label.trim();
     if (!value || !label) {
@@ -348,7 +356,7 @@ export function FormBuilderPage(): JSX.Element {
   const handleSave = (): void => {
     for (const field of draft.fields) {
       if (!hasOptionsEditor(field)) continue;
-      const optionError = getOptionValidationError(field.options);
+      const optionError = getOptionValidationError(field);
       if (optionError) {
         setSaved(false);
         setError(`"${field.label}": ${optionError}`);
@@ -442,7 +450,7 @@ export function FormBuilderPage(): JSX.Element {
           const disabled = field.enabled === false;
           const requiredRole = isRequiredRole(field.role);
           const showOptions = hasOptionsEditor(field);
-          const optionError = showOptions ? getOptionValidationError(field.options) : null;
+          const optionError = showOptions ? getOptionValidationError(field) : null;
 
           return (
             <div
