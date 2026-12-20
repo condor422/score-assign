@@ -98,6 +98,8 @@ export function FormBuilderPage(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
+
   const [newLabel, setNewLabel] = useState('');
   const [newType, setNewType] = useState<PublicFormField['type']>('text');
   const [newRequired, setNewRequired] = useState(false);
@@ -316,6 +318,7 @@ export function FormBuilderPage(): JSX.Element {
           }
         : prev,
     );
+    setOpenKeys((prev) => new Set(prev).add(key));
     setNewLabel('');
     setNewType('text');
     setNewRequired(false);
@@ -350,21 +353,53 @@ export function FormBuilderPage(): JSX.Element {
           }
         : prev,
     );
+    setOpenKeys((prev) => {
+      if (!prev.has(keyToDelete)) return prev;
+      const next = new Set(prev);
+      next.delete(keyToDelete);
+      return next;
+    });
     setDeletingField(null);
   };
 
   const handleSave = (): void => {
+    const invalidFields: Array<{ field: PublicFormField; optionError: string }> = [];
     for (const field of draft.fields) {
       if (!hasOptionsEditor(field)) continue;
       const optionError = getOptionValidationError(field);
       if (optionError) {
-        setSaved(false);
-        setError(`"${field.label}": ${optionError}`);
-        return;
+        invalidFields.push({ field, optionError });
       }
+    }
+    if (invalidFields.length > 0) {
+      setOpenKeys((prev) => {
+        const next = new Set(prev);
+        for (const { field } of invalidFields) next.add(field.key);
+        return next;
+      });
+      setSaved(false);
+      const first = invalidFields[0]!;
+      setError(`"${first.field.label}": ${first.optionError}`);
+      return;
     }
     setError(null);
     save.mutate(draft);
+  };
+
+  const allOpen =
+    draft.fields.length > 0 && draft.fields.every((field) => openKeys.has(field.key));
+
+  const toggleFieldOpen = (key: string): void => {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleAllOpen = (): void => {
+    setOpenKeys(allOpen ? new Set() : new Set(draft.fields.map((field) => field.key)));
   };
 
   const publicUrl = `${window.location.protocol}//${session?.tenant.slug}.${window.location.host.replace(/^[^.]+\./, '')}/register/${draft.slug}`;
@@ -446,43 +481,89 @@ export function FormBuilderPage(): JSX.Element {
       </div>
 
       <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-800">Questions</h2>
+          {draft.fields.length > 0 ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-teal underline"
+              onClick={toggleAllOpen}
+            >
+              {allOpen ? 'Collapse all' : 'Expand all'}
+            </button>
+          ) : null}
+        </div>
         {draft.fields.map((field, index) => {
           const disabled = field.enabled === false;
           const requiredRole = isRequiredRole(field.role);
           const showOptions = hasOptionsEditor(field);
           const optionError = showOptions ? getOptionValidationError(field) : null;
+          const isOpen = openKeys.has(field.key);
+          const displayLabel = field.label.trim() || 'Untitled question';
 
           return (
-            <div
-              key={field.key}
-              className={`card space-y-2 ${disabled ? 'bg-slate-50 opacity-60' : ''}`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex-1">
-                  <input
-                    className="input font-medium"
-                    value={field.label}
-                    onChange={(e) => updateField(index, { label: e.target.value })}
-                  />
-                  <input
-                    className="input mt-2 text-sm"
-                    placeholder="Help text (optional)"
-                    value={field.helpText ?? ''}
-                    onChange={(e) => updateField(index, { helpText: e.target.value })}
-                  />
-                </div>
-                <div className="flex flex-col items-end gap-1 text-xs text-slate-500">
-                  <span className="badge bg-slate-100 text-slate-700">{fieldTypeLabels[field.type]}</span>
+            <div key={field.key} className="card overflow-hidden p-0">
+              <div
+                className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 ${disabled ? 'bg-slate-50 opacity-60' : ''}`}
+                onClick={() => toggleFieldOpen(field.key)}
+              >
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFieldOpen(field.key);
+                  }}
+                >
+                  <span aria-hidden="true" className="text-slate-500">
+                    {isOpen ? '▾' : '▸'}
+                  </span>
+                  <span
+                    className={`truncate font-medium ${field.label.trim() ? 'text-slate-900' : 'italic text-slate-400'}`}
+                  >
+                    {displayLabel}
+                  </span>
+                </button>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span className="badge bg-slate-100 text-slate-700">
+                    {fieldTypeLabels[field.type]}
+                  </span>
                   {field.role ? (
-                    <span className="badge bg-blue-100 text-blue-800" title="Used by the assignment engine">
+                    <span
+                      className="badge bg-blue-100 text-blue-800"
+                      title="Used by the assignment engine"
+                    >
                       {field.role}
                     </span>
                   ) : null}
-                  <div className="flex gap-2">
-                    <button type="button" className="underline" onClick={() => moveField(index, -1)}>
+                  {field.required ? (
+                    <span className="badge bg-amber-100 text-amber-800">Required</span>
+                  ) : null}
+                  {disabled ? (
+                    <span className="badge bg-slate-200 text-slate-600">Disabled</span>
+                  ) : null}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="underline"
+                      aria-label="Move up"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveField(index, -1);
+                      }}
+                    >
                       ↑
                     </button>
-                    <button type="button" className="underline" onClick={() => moveField(index, 1)}>
+                    <button
+                      type="button"
+                      className="underline"
+                      aria-label="Move down"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveField(index, 1);
+                      }}
+                    >
                       ↓
                     </button>
                     {!requiredRole ? (
@@ -490,7 +571,10 @@ export function FormBuilderPage(): JSX.Element {
                         type="button"
                         className="text-red-600 underline disabled:opacity-50"
                         disabled={checkingDeleteKey === field.key}
-                        onClick={() => void handleDeleteClick(field)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteClick(field);
+                        }}
                       >
                         {checkingDeleteKey === field.key ? 'Checking…' : 'Delete'}
                       </button>
@@ -499,70 +583,121 @@ export function FormBuilderPage(): JSX.Element {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={field.required}
-                    onChange={(e) => updateField(index, { required: e.target.checked })}
-                  />
-                  Required
-                </label>
-                {!requiredRole ? (
-                  <label className="flex items-center gap-2">
+              {isOpen ? (
+                <div className="space-y-3 border-t border-slate-100 px-4 py-3">
+                  <div>
+                    <label className="label" htmlFor={`field-label-${field.key}`}>
+                      Question label
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={!disabled}
-                      onChange={(e) => updateField(index, { enabled: e.target.checked })}
+                      id={`field-label-${field.key}`}
+                      className="input font-medium"
+                      value={field.label}
+                      onChange={(e) => updateField(index, { label: e.target.value })}
                     />
-                    Enabled
-                  </label>
-                ) : null}
-              </div>
-
-              {showOptions ? (
-                <div className="space-y-2 border-t border-slate-100 pt-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-600">Options</span>
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-teal underline"
-                      onClick={() => addOption(index)}
-                    >
-                      Add option
-                    </button>
                   </div>
-                  {field.options.map((option, optionIndex) => (
-                    <div key={optionIndex} className="flex items-center gap-2">
-                      <input
-                        className="input text-sm"
-                        placeholder="Label"
-                        aria-label="Option label"
-                        value={option.label}
-                        onChange={(e) => updateOption(index, optionIndex, { label: e.target.value })}
-                      />
-                      <input
-                        className="input text-sm"
-                        placeholder="Value"
-                        aria-label="Option value"
-                        value={option.value}
-                        onChange={(e) => updateOption(index, optionIndex, { value: e.target.value })}
-                      />
-                      <button
-                        type="button"
-                        className="text-xs text-red-600 underline"
-                        onClick={() => removeOption(index, optionIndex)}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                  {optionError ? <p className="text-xs text-red-600">{optionError}</p> : null}
-                </div>
-              ) : null}
+                  <div>
+                    <label className="label" htmlFor={`field-help-${field.key}`}>
+                      Help text (optional)
+                    </label>
+                    <input
+                      id={`field-help-${field.key}`}
+                      className="input text-sm"
+                      value={field.helpText ?? ''}
+                      onChange={(e) => updateField(index, { helpText: e.target.value })}
+                    />
+                  </div>
 
-              {field.role === 'groups' ? (
-                <p className="hint">Musicians choose from your workspace groups; their answers set their groups.</p>
+                  <div className="flex flex-wrap items-center gap-4 text-sm">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={field.required}
+                        onChange={(e) => updateField(index, { required: e.target.checked })}
+                      />
+                      Required
+                    </label>
+                    {!requiredRole ? (
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={!disabled}
+                          onChange={(e) => updateField(index, { enabled: e.target.checked })}
+                        />
+                        Enabled
+                      </label>
+                    ) : null}
+                  </div>
+
+                  {showOptions ? (
+                    <div className="space-y-2 border-t border-slate-100 pt-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-600">Options</span>
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-teal underline"
+                          onClick={() => addOption(index)}
+                        >
+                          Add option
+                        </button>
+                      </div>
+                      {field.options.length > 0 ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                            <div>
+                              <div className="text-xs font-medium text-slate-700">Label</div>
+                              <div className="text-[11px] text-slate-500">Shown to musicians</div>
+                            </div>
+                            <div>
+                              <div className="text-xs font-medium text-slate-700">Value</div>
+                              <div className="text-[11px] text-slate-500">
+                                Submitted answer, e.g. <code className="font-mono">yes</code>
+                              </div>
+                            </div>
+                            <div className="w-12" aria-hidden="true" />
+                          </div>
+                          {field.options.map((option, optionIndex) => (
+                            <div
+                              key={optionIndex}
+                              className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
+                            >
+                              <input
+                                className="input text-sm"
+                                aria-label="Option label"
+                                value={option.label}
+                                onChange={(e) =>
+                                  updateOption(index, optionIndex, { label: e.target.value })
+                                }
+                              />
+                              <input
+                                className="input text-sm"
+                                aria-label="Option value"
+                                value={option.value}
+                                onChange={(e) =>
+                                  updateOption(index, optionIndex, { value: e.target.value })
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="w-12 text-right text-xs text-red-600 underline"
+                                onClick={() => removeOption(index, optionIndex)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      {optionError ? <p className="text-xs text-red-600">{optionError}</p> : null}
+                    </div>
+                  ) : null}
+
+                  {field.role === 'groups' ? (
+                    <p className="hint">
+                      Musicians choose from your workspace groups; their answers set their groups.
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           );
