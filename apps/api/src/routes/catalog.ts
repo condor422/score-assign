@@ -531,7 +531,11 @@ catalogRouter.patch(
     const input = partUpdateSchema.parse(req.body);
     const part = await db.Part.findById(req.params.partId);
     if (!part) throw notFound('Part not found');
-    if (input.instrumentId && !(await db.Instrument.exists({ _id: input.instrumentId }))) {
+    if (
+      input.instrumentId &&
+      (!Types.ObjectId.isValid(input.instrumentId) ||
+        !(await db.Instrument.exists({ _id: input.instrumentId, active: { $ne: false } })))
+    ) {
       throw badRequest('Unknown instrument');
     }
     const minPlayers = input.minPlayers ?? part.minPlayers;

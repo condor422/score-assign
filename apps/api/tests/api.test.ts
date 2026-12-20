@@ -1983,6 +1983,20 @@ describe('workspace instruments', () => {
       .set(auth(session))
       .expect(404);
 
+    // Updating a part to a deleted (inactive) instrument is rejected with 400.
+    const activeInstrument = list.body[0];
+    const activePart = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song.body.id, instrumentId: activeInstrument.id, partNumber: 1 })
+      .expect(201);
+    await request(app)
+      .patch(`/api/v1/parts/${activePart.body.id}`)
+      .set(auth(session))
+      .send({ instrumentId: created.body.id })
+      .expect(400);
+    await request(app).delete(`/api/v1/parts/${activePart.body.id}`).set(auth(session)).expect(204);
+
     // Deleting an unused default instrument persists across startup default seeding
     // and can be re-added later via POST /instruments.
     const defaultContrabass = list.body.find((i: { key: string }) => i.key === 'contrabass_flute');
