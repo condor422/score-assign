@@ -1947,3 +1947,117 @@ describe('user profile', () => {
     expect(adminProfile.body.user.isPlatformAdmin).toBe(true);
   });
 });
+
+describe('workspace instruments', () => {
+  it('lets workspace owners add and delete instruments, blocking deletion while in use', async () => {
+    const session = await signIn('choir-a');
+    const created = await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Treble Flute' })
+      .expect(201);
+    expect(created.body).toMatchObject({ name: 'Treble Flute', key: 'treble_flute' });
+
+    // Duplicate name/key is rejected cleanly.
+    await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Treble Flute' })
+      .expect(400);
+
+    // Deleting an instrument referenced by a part is rejected with 409.
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
+    const seasonId = seasons.body[0].id as string;
+    const song = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs`)
+      .set(auth(session))
+      .send({ title: 'Instrument Guard Song' })
+      .expect(201);
+    const part = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song.body.id, instrumentId: created.body.id, partNumber: 1 })
+      .expect(201);
+
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(409);
+
+    // Add a musician ranking for the instrument (and unset groupPreferences to mirror legacy docs),
+    // remove the part, then delete the instrument.
+    const musician = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Treble Player',
+        email: 'treble@choir-a.example.org',
+        instruments: [{ instrumentId: created.body.id, rank: 1 }],
+      })
+      .expect(201);
+
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const tenant = await (await platform()).Tenant.findOne({ slug: 'choir-a' }).lean();
+    const tenantDb = getTenantModels(tenant!.dbName);
+    await tenantDb.Musician.collection.updateOne(
+      { email: 'treble@choir-a.example.org' },
+      { $unset: { groupPreferences: '' } },
+    );
+
+    await request(app).delete(`/api/v1/parts/${part.body.id}`).set(auth(session)).expect(204);
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(204);
+
+    // Instrument is gone and dangling ranking was cleaned up from the musician.
+    const list = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    expect(list.body.some((i: { id: string }) => i.id === created.body.id)).toBe(false);
+
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    const updatedMusician = musicians.body.find((m: { id: string }) => m.id === musician.body.id);
+    expect(updatedMusician.instruments).toEqual([]);
+
+    // Deleting a non-existent or already-deleted instrument returns 404.
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(404);
+
+    // Updating a part to a deleted (inactive) instrument is rejected with 400.
+    const activeInstrument = list.body[0];
+    const activePart = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song.body.id, instrumentId: activeInstrument.id, partNumber: 1 })
+      .expect(201);
+    await request(app)
+      .patch(`/api/v1/parts/${activePart.body.id}`)
+      .set(auth(session))
+      .send({ instrumentId: created.body.id })
+      .expect(400);
+    await request(app).delete(`/api/v1/parts/${activePart.body.id}`).set(auth(session)).expect(204);
+
+    // Deleting an unused default instrument persists across startup default seeding
+    // and can be re-added later via POST /instruments.
+    const defaultContrabass = list.body.find((i: { key: string }) => i.key === 'contrabass_flute');
+    expect(defaultContrabass).toBeDefined();
+    await request(app)
+      .delete(`/api/v1/instruments/${defaultContrabass.id}`)
+      .set(auth(session))
+      .expect(204);
+
+    const { upgradeExistingTenants } = await import('../src/services/provisioning.js');
+    await upgradeExistingTenants();
+
+    const afterUpgrade = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    expect(afterUpgrade.body.some((i: { key: string }) => i.key === 'contrabass_flute')).toBe(false);
+
+    const readded = await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Contrabass Flute' })
+      .expect(201);
+    expect(readded.body.key).toBe('contrabass_flute');
+  });
+});

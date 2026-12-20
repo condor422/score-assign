@@ -43,7 +43,7 @@ function serializeLibrarySong(song: LibrarySongDoc, usedBy = 0) {
 async function assertInstruments(db: TenantModels, ids: string[]): Promise<void> {
   const unique = [...new Set(ids)];
   if (unique.some((id) => !Types.ObjectId.isValid(id))) throw badRequest('Unknown instrument');
-  const found = await db.Instrument.countDocuments({ _id: { $in: unique } });
+  const found = await db.Instrument.countDocuments({ _id: { $in: unique }, active: { $ne: false } });
   if (found !== unique.length) throw badRequest('Unknown instrument');
 }
 
@@ -200,7 +200,10 @@ libraryRouter.get(
  * in any program's copy of it.
  */
 async function assertPartTag(db: TenantModels, song: LibrarySongDoc, instrumentId: string, partNumber: number) {
-  if (!Types.ObjectId.isValid(instrumentId) || !(await db.Instrument.exists({ _id: instrumentId }))) {
+  if (
+    !Types.ObjectId.isValid(instrumentId) ||
+    !(await db.Instrument.exists({ _id: instrumentId, active: { $ne: false } }))
+  ) {
     throw badRequest('Unknown instrument');
   }
   const inLibrary = song.parts.some(

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSession } from '../auth/SessionContext';
 import { ApiError, api } from '../lib/api';
 import { formatProgramDate } from '../lib/program';
-import type { Group, Season } from '../lib/types';
+import type { Group, Instrument, Season } from '../lib/types';
 import { GroupPicker } from './GroupPicker';
 import { TrashIcon } from './Icons';
 
@@ -16,18 +17,25 @@ const dateInput = (value: string | null): string => (value ? value.slice(0, 10) 
 
 /** Choose, create and edit programs, and manage the workspace's groups. */
 export function ProgramSettings({ programs, program, onSelect }: Props): JSX.Element {
+  const { session } = useSession();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState({ name: '', concertDate: '' });
   const [details, setDetails] = useState({ name: '', concertDate: '' });
   const [newGroup, setNewGroup] = useState('');
+  const [newInstrument, setNewInstrument] = useState('');
+  const canManageInstruments = session?.user.role === 'owner' || session?.user.role === 'admin';
 
   useEffect(() => {
     setDetails({ name: program?.name ?? '', concertDate: dateInput(program?.concertDate ?? null) });
   }, [program?.id, program?.name, program?.concertDate]);
 
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api<Group[]>('/groups') });
+  const instruments = useQuery({
+    queryKey: ['instruments'],
+    queryFn: () => api<Instrument[]>('/instruments'),
+  });
   const fail = (caught: unknown): void =>
     setError(caught instanceof ApiError ? caught.message : 'Something went wrong');
   const refresh = (): void => {
@@ -77,6 +85,26 @@ export function ProgramSettings({ programs, program, onSelect }: Props): JSX.Ele
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
       void queryClient.invalidateQueries({ queryKey: ['musicians'] });
       refresh();
+    },
+    onError: fail,
+  });
+
+  const addInstrument = useMutation({
+    mutationFn: () => api<Instrument>('/instruments', { method: 'POST', body: { name: newInstrument } }),
+    onSuccess: () => {
+      setNewInstrument('');
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ['instruments'] });
+    },
+    onError: fail,
+  });
+
+  const deleteInstrument = useMutation({
+    mutationFn: (id: string) => api(`/instruments/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ['instruments'] });
+      void queryClient.invalidateQueries({ queryKey: ['musicians'] });
     },
     onError: fail,
   });
@@ -242,6 +270,64 @@ export function ProgramSettings({ programs, program, onSelect }: Props): JSX.Ele
             Add group
           </button>
         </form>
+      </details>
+
+      <details className="card">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Workspace instruments ({instruments.data?.length ?? 0})
+        </summary>
+        <p className="hint mt-2">
+          Instruments appear on your intake form, musician rankings, and parts. An instrument in use by existing
+          parts or library songs must be removed from those songs before it can be deleted.
+        </p>
+        <ul className="mt-3 divide-y divide-slate-100">
+          {instruments.data?.map((instrument) => (
+            <li key={instrument.id} className="flex items-center justify-between py-2 text-sm">
+              <span>{instrument.name}</span>
+              {canManageInstruments ? (
+                <button
+                  type="button"
+                  className="rounded p-1 text-slate-500 hover:bg-red-50 hover:text-red-700"
+                  aria-label={`Delete ${instrument.name}`}
+                  title="Delete instrument"
+                  disabled={deleteInstrument.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Delete ${instrument.name}? Any musician rankings for this instrument will be removed.`,
+                      )
+                    ) {
+                      deleteInstrument.mutate(instrument.id);
+                    }
+                  }}
+                >
+                  <TrashIcon className="h-4 w-4" />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {canManageInstruments ? (
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              addInstrument.mutate();
+            }}
+          >
+            <input
+              className="input"
+              aria-label="New instrument name"
+              placeholder="New instrument name"
+              value={newInstrument}
+              onChange={(e) => setNewInstrument(e.target.value)}
+              required
+            />
+            <button className="btn-primary" type="submit" disabled={addInstrument.isPending}>
+              Add instrument
+            </button>
+          </form>
+        ) : null}
       </details>
     </div>
   );

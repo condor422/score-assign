@@ -54,6 +54,13 @@ export function ProgramPage(): JSX.Element {
     }
   }, [songs.data, partForm.songId]);
 
+  useEffect(() => {
+    if (!instruments.data || !partForm.instrumentId) return;
+    if (!instruments.data.some((i) => i.id === partForm.instrumentId)) {
+      setPartForm((prev) => ({ ...prev, instrumentId: '' }));
+    }
+  }, [instruments.data, partForm.instrumentId]);
+
   function refreshParts(): void {
     void queryClient.invalidateQueries({ queryKey: ['board', seasonId] });
     void queryClient.invalidateQueries({ queryKey: ['parts', seasonId] });

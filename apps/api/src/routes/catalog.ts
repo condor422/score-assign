@@ -37,7 +37,10 @@ async function assertPartTarget(
   if (!validIds || !(await db.Song.exists({ _id: songId, seasonId }))) {
     throw badRequest('That song is not in this program');
   }
-  if (!Types.ObjectId.isValid(instrumentId) || !(await db.Instrument.exists({ _id: instrumentId }))) {
+  if (
+    !Types.ObjectId.isValid(instrumentId) ||
+    !(await db.Instrument.exists({ _id: instrumentId, active: { $ne: false } }))
+  ) {
     throw badRequest('Unknown instrument');
   }
 }
@@ -49,10 +52,13 @@ catalogRouter.get(
   '/instruments',
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
-    const instruments = await db.Instrument.find({}).sort({ order: 1 }).lean();
+    const instruments = await db.Instrument.find({ active: { $ne: false } }).sort({ order: 1 }).lean();
     res.json(instruments.map((i) => ({ id: String(i._id), name: i.name, key: i.key, active: i.active })));
   }),
 );
+
+const isDuplicateKey = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
 
 catalogRouter.post(
   '/instruments',
@@ -62,14 +68,76 @@ catalogRouter.post(
     const name = String(req.body?.name ?? '').trim();
     if (!name) throw badRequest('An instrument name is required');
     const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const count = await db.Instrument.countDocuments({});
-    const created = await db.Instrument.create({ key, name, order: count + 1, active: true });
-    res.status(201).json({ id: String(created._id), name: created.name, key: created.key });
+    if (!key) throw badRequest('Instrument name must include letters or numbers');
+    const last = await db.Instrument.findOne({ active: { $ne: false } }).sort({ order: -1 }).lean();
+    const nextOrder = (last?.order ?? 0) + 1;
+    const existing = await db.Instrument.findOne({ key });
+    if (existing) {
+      if (existing.active !== false) {
+        throw badRequest(`An instrument named "${name}" already exists`);
+      }
+      existing.name = name;
+      existing.active = true;
+      existing.order = nextOrder;
+      await existing.save();
+      res.status(201).json({ id: String(existing._id), name: existing.name, key: existing.key });
+      return;
+    }
+    try {
+      const created = await db.Instrument.create({
+        key,
+        name,
+        order: nextOrder,
+        active: true,
+      });
+      res.status(201).json({ id: String(created._id), name: created.name, key: created.key });
+    } catch (error) {
+      if (isDuplicateKey(error)) throw badRequest(`An instrument named "${name}" already exists`);
+      throw error;
+    }
   }),
 );
 
-const isDuplicateKey = (error: unknown): boolean =>
-  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
+/**
+ * Soft-deletes an instrument (`active: false`) when no parts, library songs, or
+ * song files reference it, so startup default seeding does not re-add deleted defaults.
+ */
+catalogRouter.delete(
+  '/instruments/:instrumentId',
+  requireRole('admin'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const instrumentId = req.params.instrumentId ?? '';
+    if (!Types.ObjectId.isValid(instrumentId)) throw notFound('Instrument not found');
+    const instrument = await db.Instrument.findOne({ _id: instrumentId, active: { $ne: false } });
+    if (!instrument) throw notFound('Instrument not found');
+
+    const [partInUse, libraryInUse, fileInUse] = await Promise.all([
+      db.Part.exists({ instrumentId: instrument._id }),
+      db.LibrarySong.exists({ 'parts.instrumentId': instrument._id }),
+      db.SongFile.exists({ instrumentId: instrument._id }),
+    ]);
+    if (partInUse || libraryInUse || fileInUse) {
+      throw conflict(
+        `Cannot delete "${instrument.name}" while it is used by existing parts or library songs. Remove those parts first.`,
+      );
+    }
+
+    await db.Instrument.updateOne({ _id: instrument._id }, { $set: { active: false } });
+    const idStr = String(instrument._id);
+    await Promise.all([
+      db.Musician.updateMany(
+        { 'instruments.instrumentId': idStr },
+        { $pull: { instruments: { instrumentId: idStr } } },
+      ),
+      db.Musician.updateMany(
+        { 'groupPreferences.instruments.instrumentId': idStr },
+        { $pull: { 'groupPreferences.$[].instruments': { instrumentId: idStr } } },
+      ),
+    ]);
+    res.status(204).end();
+  }),
+);
 
 catalogRouter.get(
   '/groups',
@@ -463,7 +531,11 @@ catalogRouter.patch(
     const input = partUpdateSchema.parse(req.body);
     const part = await db.Part.findById(req.params.partId);
     if (!part) throw notFound('Part not found');
-    if (input.instrumentId && !(await db.Instrument.exists({ _id: input.instrumentId }))) {
+    if (
+      input.instrumentId &&
+      (!Types.ObjectId.isValid(input.instrumentId) ||
+        !(await db.Instrument.exists({ _id: input.instrumentId, active: { $ne: false } })))
+    ) {
       throw badRequest('Unknown instrument');
     }
     const minPlayers = input.minPlayers ?? part.minPlayers;
