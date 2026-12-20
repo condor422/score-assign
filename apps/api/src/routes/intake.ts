@@ -27,7 +27,7 @@ async function applyToMusician(
   const normalized = response.normalized;
   const form = await db.IntakeForm.findById(response.formId, { fields: 1 }).lean();
   const enabledRoles = form
-    ? new Set(form.fields.filter((f) => f.enabled !== false && f.role).map((f) => f.role))
+    ? new Set<string>(form.fields.filter((f) => f.enabled !== false && f.role).map((f) => f.role!))
     : null;
   const hasRole = (role: string): boolean => !enabledRoles || enabledRoles.has(role);
   // A pending update can wait a day, so drop groups deleted in the meantime.
