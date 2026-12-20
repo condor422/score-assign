@@ -1977,10 +1977,32 @@ describe('workspace instruments', () => {
     const updatedMusician = musicians.body.find((m: { id: string }) => m.id === musician.body.id);
     expect(updatedMusician.instruments).toEqual([]);
 
-    // Deleting a non-existent instrument returns 404.
+    // Deleting a non-existent or already-deleted instrument returns 404.
     await request(app)
       .delete(`/api/v1/instruments/${created.body.id}`)
       .set(auth(session))
       .expect(404);
+
+    // Deleting an unused default instrument persists across startup default seeding
+    // and can be re-added later via POST /instruments.
+    const defaultContrabass = list.body.find((i: { key: string }) => i.key === 'contrabass_flute');
+    expect(defaultContrabass).toBeDefined();
+    await request(app)
+      .delete(`/api/v1/instruments/${defaultContrabass.id}`)
+      .set(auth(session))
+      .expect(204);
+
+    const { upgradeExistingTenants } = await import('../src/services/provisioning.js');
+    await upgradeExistingTenants();
+
+    const afterUpgrade = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    expect(afterUpgrade.body.some((i: { key: string }) => i.key === 'contrabass_flute')).toBe(false);
+
+    const readded = await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Contrabass Flute' })
+      .expect(201);
+    expect(readded.body.key).toBe('contrabass_flute');
   });
 });
