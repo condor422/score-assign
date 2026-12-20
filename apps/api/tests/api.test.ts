@@ -1798,6 +1798,7 @@ describe('user profile', () => {
       name: 'Profile Co Director',
       email: 'owner@profile-co.example.org',
       role: 'owner',
+      isPlatformAdmin: false,
     });
     expect(initial.body.user.emailVerifiedAt).toBeTruthy();
     expect(initial.body.user.memberships).toEqual([
@@ -1861,6 +1862,7 @@ describe('user profile', () => {
     // Session refresh (/auth/me) must succeed, reflect the updated name, and not extend the bearer token.
     const me = await request(app).get('/api/v1/auth/me').set(auth(session)).expect(200);
     expect(me.body.user.name).toBe('Jordan Director');
+    expect(me.body.user.isPlatformAdmin).toBe(false);
     expect(me.body.accessToken).toBe(session.accessToken);
   });
 
@@ -1904,5 +1906,44 @@ describe('user profile', () => {
       .post('/api/v1/auth/login')
       .send({ email, password: 'BrandNewPassword456', tenantSlug: 'profile-co' })
       .expect(200);
+  });
+
+  it('surfaces isPlatformAdmin on session and profile responses', async () => {
+    const email = 'owner@profile-co.example.org';
+    const agent = request.agent(app);
+
+    const regularLogin = await agent
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'BrandNewPassword456', tenantSlug: 'profile-co' })
+      .expect(200);
+    expect(regularLogin.body.user.isPlatformAdmin).toBe(false);
+
+    const regularRefresh = await agent
+      .post('/api/v1/auth/refresh')
+      .set('x-tenant-slug', 'profile-co')
+      .expect(200);
+    expect(regularRefresh.body.user.isPlatformAdmin).toBe(false);
+
+    const { PlatformUser } = await platform();
+    await PlatformUser.updateOne({ email }, { $set: { isPlatformAdmin: true } });
+
+    const adminLogin = await agent
+      .post('/api/v1/auth/login')
+      .send({ email, password: 'BrandNewPassword456', tenantSlug: 'profile-co' })
+      .expect(200);
+    expect(adminLogin.body.user.isPlatformAdmin).toBe(true);
+
+    const adminRefresh = await agent
+      .post('/api/v1/auth/refresh')
+      .set('x-tenant-slug', 'profile-co')
+      .expect(200);
+    expect(adminRefresh.body.user.isPlatformAdmin).toBe(true);
+
+    const adminHeaders = { Authorization: `Bearer ${adminRefresh.body.accessToken as string}` };
+    const adminMe = await request(app).get('/api/v1/auth/me').set(adminHeaders).expect(200);
+    expect(adminMe.body.user.isPlatformAdmin).toBe(true);
+
+    const adminProfile = await request(app).get('/api/v1/profile').set(adminHeaders).expect(200);
+    expect(adminProfile.body.user.isPlatformAdmin).toBe(true);
   });
 });

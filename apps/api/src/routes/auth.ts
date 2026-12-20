@@ -123,7 +123,13 @@ function sessionPayload(
 ) {
   return {
     accessToken,
-    user: { id: String(user._id), name: user.name, email: user.email, role: claims.role },
+    user: {
+      id: String(user._id),
+      name: user.name,
+      email: user.email,
+      role: claims.role,
+      isPlatformAdmin: Boolean(user.isPlatformAdmin),
+    },
     tenant: {
       id: String(tenant._id),
       slug: tenant.slug,

@@ -7,7 +7,13 @@ export interface PendingSignupResponse {
 
 export interface SessionResponse {
   accessToken: string;
-  user: { id: string; name: string; email: string; role: 'owner' | 'admin' | 'director' | 'viewer' };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: 'owner' | 'admin' | 'director' | 'viewer';
+    isPlatformAdmin: boolean;
+  };
   tenant: {
     id: string;
     slug: string;
@@ -43,6 +49,7 @@ export interface ProfileResponse {
     name: string;
     email: string;
     role: 'owner' | 'admin' | 'director' | 'viewer';
+    isPlatformAdmin: boolean;
     emailVerifiedAt: string | null;
     lastLoginAt: string | null;
     memberships: ProfileMembership[];
