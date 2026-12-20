@@ -275,13 +275,14 @@ export function FormBuilderPage(): JSX.Element {
     const existingKeys = new Set(draft.fields.map((f) => f.key));
     const key = generateUniqueKey(trimmedLabel, existingKeys);
     const role = selectedRole || null;
+    const fieldType: PublicFormField['type'] = role === 'groups' ? 'checkbox' : newType;
     const options =
-      newType === 'boolean'
+      fieldType === 'boolean'
         ? [
             { value: 'yes', label: 'Yes' },
             { value: 'no', label: 'No' },
           ]
-        : (newType === 'radio' || newType === 'checkbox') && role !== 'groups'
+        : (fieldType === 'radio' || fieldType === 'checkbox') && role !== 'groups'
           ? [{ value: '', label: '' }]
           : [];
 
@@ -296,7 +297,7 @@ export function FormBuilderPage(): JSX.Element {
                 key,
                 label: trimmedLabel,
                 helpText: null,
-                type: newType,
+                type: fieldType,
                 role,
                 required: newRequired,
                 enabled: true,
@@ -600,7 +601,11 @@ export function FormBuilderPage(): JSX.Element {
                 id="new-field-role"
                 className="input"
                 value={selectedRole}
-                onChange={(e) => setNewRole(e.target.value)}
+                onChange={(e) => {
+                  const nextRole = e.target.value;
+                  setNewRole(nextRole);
+                  if (nextRole === 'groups') setNewType('checkbox');
+                }}
               >
                 <option value="">None</option>
                 {availableRoles.map((role) => (
