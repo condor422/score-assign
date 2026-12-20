@@ -1906,3 +1906,72 @@ describe('user profile', () => {
       .expect(200);
   });
 });
+
+describe('workspace instruments', () => {
+  it('lets workspace owners add and delete instruments, blocking deletion while in use', async () => {
+    const session = await signIn('choir-a');
+    const created = await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Treble Flute' })
+      .expect(201);
+    expect(created.body).toMatchObject({ name: 'Treble Flute', key: 'treble_flute' });
+
+    // Duplicate name/key is rejected cleanly.
+    await request(app)
+      .post('/api/v1/instruments')
+      .set(auth(session))
+      .send({ name: 'Treble Flute' })
+      .expect(400);
+
+    // Deleting an instrument referenced by a part is rejected with 409.
+    const seasons = await request(app).get('/api/v1/seasons').set(auth(session)).expect(200);
+    const seasonId = seasons.body[0].id as string;
+    const song = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs`)
+      .set(auth(session))
+      .send({ title: 'Instrument Guard Song' })
+      .expect(201);
+    const part = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song.body.id, instrumentId: created.body.id, partNumber: 1 })
+      .expect(201);
+
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(409);
+
+    // Add a musician ranking for the instrument, remove the part, then delete the instrument.
+    const musician = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Treble Player',
+        email: 'treble@choir-a.example.org',
+        instruments: [{ instrumentId: created.body.id, rank: 1 }],
+      })
+      .expect(201);
+
+    await request(app).delete(`/api/v1/parts/${part.body.id}`).set(auth(session)).expect(204);
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(204);
+
+    // Instrument is gone and dangling ranking was cleaned up from the musician.
+    const list = await request(app).get('/api/v1/instruments').set(auth(session)).expect(200);
+    expect(list.body.some((i: { id: string }) => i.id === created.body.id)).toBe(false);
+
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    const updatedMusician = musicians.body.find((m: { id: string }) => m.id === musician.body.id);
+    expect(updatedMusician.instruments).toEqual([]);
+
+    // Deleting a non-existent instrument returns 404.
+    await request(app)
+      .delete(`/api/v1/instruments/${created.body.id}`)
+      .set(auth(session))
+      .expect(404);
+  });
+});

@@ -54,6 +54,9 @@ catalogRouter.get(
   }),
 );
 
+const isDuplicateKey = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
+
 catalogRouter.post(
   '/instruments',
   requireRole('admin'),
@@ -62,14 +65,64 @@ catalogRouter.post(
     const name = String(req.body?.name ?? '').trim();
     if (!name) throw badRequest('An instrument name is required');
     const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    const count = await db.Instrument.countDocuments({});
-    const created = await db.Instrument.create({ key, name, order: count + 1, active: true });
-    res.status(201).json({ id: String(created._id), name: created.name, key: created.key });
+    if (!key) throw badRequest('Instrument name must include letters or numbers');
+    const last = await db.Instrument.findOne({}).sort({ order: -1 }).lean();
+    try {
+      const created = await db.Instrument.create({
+        key,
+        name,
+        order: (last?.order ?? 0) + 1,
+        active: true,
+      });
+      res.status(201).json({ id: String(created._id), name: created.name, key: created.key });
+    } catch (error) {
+      if (isDuplicateKey(error)) throw badRequest(`An instrument named "${name}" already exists`);
+      throw error;
+    }
   }),
 );
 
-const isDuplicateKey = (error: unknown): boolean =>
-  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
+/** Deletes an instrument when no parts, library songs, or song files reference it. */
+catalogRouter.delete(
+  '/instruments/:instrumentId',
+  requireRole('admin'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const instrumentId = req.params.instrumentId ?? '';
+    if (!Types.ObjectId.isValid(instrumentId)) throw notFound('Instrument not found');
+    const instrument = await db.Instrument.findById(instrumentId);
+    if (!instrument) throw notFound('Instrument not found');
+
+    const [partInUse, libraryInUse, fileInUse] = await Promise.all([
+      db.Part.exists({ instrumentId: instrument._id }),
+      db.LibrarySong.exists({ 'parts.instrumentId': instrument._id }),
+      db.SongFile.exists({ instrumentId: instrument._id }),
+    ]);
+    if (partInUse || libraryInUse || fileInUse) {
+      throw conflict(
+        `Cannot delete "${instrument.name}" while it is used by existing parts or library songs. Remove those parts first.`,
+      );
+    }
+
+    await db.Instrument.deleteOne({ _id: instrument._id });
+    const idStr = String(instrument._id);
+    await db.Musician.updateMany(
+      {
+        $or: [
+          { 'instruments.instrumentId': idStr },
+          { 'groupPreferences.instruments.instrumentId': idStr },
+        ],
+      },
+      {
+        $pull: {
+          instruments: { instrumentId: idStr },
+          'groupPreferences.$[].instruments': { instrumentId: idStr },
+        },
+      },
+    );
+    res.status(204).end();
+  }),
+);
 
 catalogRouter.get(
   '/groups',
