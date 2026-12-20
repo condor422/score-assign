@@ -22,9 +22,14 @@ const CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
 async function applyToMusician(
   db: TenantModels,
   musicianId: Types.ObjectId,
-  response: Pick<IntakeResponseDoc, '_id' | 'normalized'>,
+  response: Pick<IntakeResponseDoc, '_id' | 'formId' | 'normalized'>,
 ) {
   const normalized = response.normalized;
+  const form = await db.IntakeForm.findById(response.formId, { fields: 1 }).lean();
+  const enabledRoles = form
+    ? new Set(form.fields.filter((f) => f.enabled !== false && f.role).map((f) => f.role))
+    : null;
+  const hasRole = (role: string): boolean => !enabledRoles || enabledRoles.has(role);
   // A pending update can wait a day, so drop groups deleted in the meantime.
   const groupIds = normalized.groupIds
     ? await resolveGroupIds(db, normalized.groupIds.map(String))
@@ -37,11 +42,11 @@ async function applyToMusician(
     {
       $set: {
         name: normalized.name,
-        phone: normalized.phone,
+        ...(hasRole('phone') ? { phone: normalized.phone } : {}),
         instruments: normalized.instruments,
-        willingToDouble: normalized.willingToDouble,
-        experienceLevel: normalized.experienceLevel,
-        difficultyPreference: normalized.difficultyPreference,
+        ...(hasRole('doubling') ? { willingToDouble: normalized.willingToDouble } : {}),
+        ...(hasRole('experience') ? { experienceLevel: normalized.experienceLevel } : {}),
+        ...(hasRole('difficulty') ? { difficultyPreference: normalized.difficultyPreference } : {}),
         active: true,
         ...(groupIds ? { groupIds, groupPreferences } : {}),
       },

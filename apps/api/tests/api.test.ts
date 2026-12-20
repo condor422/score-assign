@@ -472,6 +472,36 @@ describe('public intake', () => {
     const stale = musicians.body.find((m: { email: string }) => m.email === 'stale@example.org');
     expect(stale).toBeDefined();
     expect(stale.phone).toBeNull();
+
+    // Returning musician confirming an update on a form with disabled phone keeps their saved phone.
+    const { emails } = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/public/forms/registration/responses')
+        .set('x-tenant-slug', 'intake-co')
+        .send({
+          answers: {
+            name: 'Ranked Player',
+            email: 'ranked@example.org',
+            rehearsal_attendance: 'yes',
+            instruments: [flute.id],
+            experience: 'advanced',
+            difficulty: 'moderate',
+          },
+        })
+        .expect(201),
+    );
+    const confirmEmail = emails.find((e) => e.to === 'ranked@example.org');
+    expect(confirmEmail).toBeDefined();
+    const token = linkToken(confirmEmail!.text, 'confirm-registration');
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(200);
+
+    const updatedMusicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    const ranked = updatedMusicians.body.find((m: { email: string }) => m.email === 'ranked@example.org');
+    expect(ranked.phone).toBe('602-555-0123');
   });
 });
 
