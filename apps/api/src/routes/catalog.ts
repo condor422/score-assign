@@ -106,20 +106,16 @@ catalogRouter.delete(
 
     await db.Instrument.deleteOne({ _id: instrument._id });
     const idStr = String(instrument._id);
-    await db.Musician.updateMany(
-      {
-        $or: [
-          { 'instruments.instrumentId': idStr },
-          { 'groupPreferences.instruments.instrumentId': idStr },
-        ],
-      },
-      {
-        $pull: {
-          instruments: { instrumentId: idStr },
-          'groupPreferences.$[].instruments': { instrumentId: idStr },
-        },
-      },
-    );
+    await Promise.all([
+      db.Musician.updateMany(
+        { 'instruments.instrumentId': idStr },
+        { $pull: { instruments: { instrumentId: idStr } } },
+      ),
+      db.Musician.updateMany(
+        { 'groupPreferences.instruments.instrumentId': idStr },
+        { $pull: { 'groupPreferences.$[].instruments': { instrumentId: idStr } } },
+      ),
+    ]);
     res.status(204).end();
   }),
 );

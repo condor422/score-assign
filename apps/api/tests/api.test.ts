@@ -1943,7 +1943,8 @@ describe('workspace instruments', () => {
       .set(auth(session))
       .expect(409);
 
-    // Add a musician ranking for the instrument, remove the part, then delete the instrument.
+    // Add a musician ranking for the instrument (and unset groupPreferences to mirror legacy docs),
+    // remove the part, then delete the instrument.
     const musician = await request(app)
       .post('/api/v1/musicians')
       .set(auth(session))
@@ -1953,6 +1954,14 @@ describe('workspace instruments', () => {
         instruments: [{ instrumentId: created.body.id, rank: 1 }],
       })
       .expect(201);
+
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const tenant = await (await platform()).Tenant.findOne({ slug: 'choir-a' }).lean();
+    const tenantDb = getTenantModels(tenant!.dbName);
+    await tenantDb.Musician.collection.updateOne(
+      { email: 'treble@choir-a.example.org' },
+      { $unset: { groupPreferences: '' } },
+    );
 
     await request(app).delete(`/api/v1/parts/${part.body.id}`).set(auth(session)).expect(204);
     await request(app)
