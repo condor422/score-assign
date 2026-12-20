@@ -7,12 +7,14 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api, setAccessToken, tenantSlugFromHost, workspaceUrl } from '../lib/api';
 import type { PendingSignupResponse, SessionResponse } from '../lib/types';
 
 interface SessionState {
   session: SessionResponse | null;
   loading: boolean;
+  signedOutForInactivity: boolean;
   signIn(email: string, password: string): Promise<void>;
   signUp(input: {
     organizationName: string;
@@ -28,12 +30,29 @@ interface SessionState {
 }
 
 const EMAILED_LINK_PATHS = new Set(['/verify-email', '/reset-password']);
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const ACTIVITY_THROTTLE_MS = 1000;
+const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+
+function isPublicPath(pathname: string): boolean {
+  return (
+    pathname === '/confirm-registration' ||
+    pathname === '/verify-email' ||
+    pathname === '/reset-password' ||
+    pathname === '/register' ||
+    pathname.startsWith('/register/') ||
+    pathname === '/musician' ||
+    pathname.startsWith('/musician/')
+  );
+}
 
 const SessionContext = createContext<SessionState | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }): JSX.Element {
+  const location = useLocation();
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signedOutForInactivity, setSignedOutForInactivity] = useState(false);
 
   const adopt = useCallback((next: SessionResponse) => {
     // Each workspace lives on its own subdomain. In production the refresh
@@ -42,8 +61,15 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
       window.location.assign(workspaceUrl(next.tenant.slug));
       return;
     }
+    setSignedOutForInactivity(false);
     setAccessToken(next.accessToken);
     setSession(next);
+  }, []);
+
+  const performSignOut = useCallback(async () => {
+    await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setAccessToken(null);
+    setSession(null);
   }, []);
 
   // On load, trade the httpOnly refresh cookie for an access token so a page
@@ -69,10 +95,47 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
     };
   }, [adopt]);
 
+  // Sign out after 15 minutes of inactivity while an authenticated session is active.
+  useEffect(() => {
+    if (!session || isPublicPath(location.pathname)) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastResetAt = Date.now();
+
+    const schedule = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setSignedOutForInactivity(true);
+        void performSignOut();
+      }, IDLE_TIMEOUT_MS);
+    };
+
+    const onActivity = (): void => {
+      const now = Date.now();
+      if (now - lastResetAt < ACTIVITY_THROTTLE_MS) return;
+      lastResetAt = now;
+      schedule();
+    };
+
+    schedule();
+    const options: AddEventListenerOptions = { capture: true, passive: true };
+    for (const eventName of ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, onActivity, options);
+    }
+
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      for (const eventName of ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, onActivity, options);
+      }
+    };
+  }, [session, location.pathname, performSignOut]);
+
   const value = useMemo<SessionState>(
     () => ({
       session,
       loading,
+      signedOutForInactivity,
       async signIn(email, password) {
         adopt(await api<SessionResponse>('/auth/login', { method: 'POST', body: { email, password } }));
       },
@@ -83,15 +146,14 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
         adopt(await api<SessionResponse>('/auth/verify-email', { method: 'POST', body: input }));
       },
       async signOut() {
-        await api('/auth/logout', { method: 'POST' }).catch(() => undefined);
-        setAccessToken(null);
-        setSession(null);
+        setSignedOutForInactivity(false);
+        await performSignOut();
       },
       async refresh() {
         adopt(await api<SessionResponse>('/auth/me'));
       },
     }),
-    [session, loading, adopt],
+    [session, loading, signedOutForInactivity, adopt, performSignOut],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

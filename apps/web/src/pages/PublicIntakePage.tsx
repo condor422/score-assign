@@ -168,7 +168,9 @@ export function PublicIntakePage(): JSX.Element {
   }
 
   const data = form.data!;
-  const visibleFields = data.form.fields.filter((field) => field.role !== 'groups' || data.groups.length > 0);
+  const visibleFields = data.form.fields.filter(
+    (field) => field.enabled !== false && (field.role !== 'groups' || data.groups.length > 0),
+  );
   const groupsField = visibleFields.find((field) => field.role === 'groups');
   const instrumentsField = visibleFields.find((field) => field.role === 'instruments');
   // With groups to choose from, each chosen group gets its own ranking,
@@ -176,12 +178,13 @@ export function PublicIntakePage(): JSX.Element {
   const perGroup = Boolean(groupsField && instrumentsField);
   const chosen = groupsField ? answers[groupsField.key] : undefined;
   const selectedGroups = data.groups.filter((g) => Array.isArray(chosen) && chosen.includes(g.id));
-  const orderedFields =
+  const orderedFields = (
     perGroup && groupsField && instrumentsField
       ? visibleFields.flatMap((field) =>
           field === instrumentsField ? [] : field === groupsField ? [groupsField, instrumentsField] : [field],
         )
-      : visibleFields;
+      : visibleFields
+  ).filter((field) => field.enabled !== false);
 
   if (done) {
     return (

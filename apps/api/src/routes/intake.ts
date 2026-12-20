@@ -79,7 +79,10 @@ publicIntakeRouter.get(
         title: form.title,
         slug: form.slug,
         description: form.description,
-        fields: [...form.fields].sort((a, b) => a.order - b.order),
+        fields: form.fields
+          .filter((f) => f.enabled !== false)
+          .sort((a, b) => a.order - b.order)
+          .map((f) => ({ ...f, enabled: true })),
       },
       instruments: instruments.map((i) => ({ id: String(i._id), name: i.name })),
       groups: groups.map((g) => ({ id: String(g._id), name: g.name })),

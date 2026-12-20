@@ -62,6 +62,7 @@ export const formFieldSchema = z.object({
   type: fieldTypeSchema,
   role: fieldRoleSchema.nullish(),
   required: z.boolean().default(false),
+  enabled: z.boolean().default(true),
   options: z.array(fieldOptionSchema).default([]),
   order: z.number().int().min(0),
 });

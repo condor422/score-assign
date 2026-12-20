@@ -237,6 +237,7 @@ export interface PublicFormField {
     | 'boolean';
   role: string | null;
   required: boolean;
+  enabled: boolean;
   options: { value: string; label: string }[];
   order: number;
 }
