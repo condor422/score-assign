@@ -11,6 +11,7 @@ import { AssignmentBoardPage } from './pages/AssignmentBoardPage';
 import { FormBuilderPage } from './pages/FormBuilderPage';
 import { BillingPage } from './pages/BillingPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { AdminPage } from './pages/AdminPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
 import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
@@ -69,6 +70,7 @@ export function App(): JSX.Element {
           <Route path="form" element={<FormBuilderPage />} />
           <Route path="billing" element={<BillingPage />} />
           <Route path="profile" element={<ProfilePage />} />
+          {session.user.isPlatformAdmin ? <Route path="admin" element={<AdminPage />} /> : null}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       ) : (

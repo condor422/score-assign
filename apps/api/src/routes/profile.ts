@@ -49,6 +49,7 @@ profileRouter.get(
         name: user.name,
         email: user.email,
         role: req.auth!.role,
+        isPlatformAdmin: Boolean(user.isPlatformAdmin),
         emailVerifiedAt: user.emailVerifiedAt,
         lastLoginAt: user.lastLoginAt,
         memberships,

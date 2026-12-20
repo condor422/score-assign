@@ -6,7 +6,7 @@ import { HelpButton } from './HelpButton';
 import { Logo } from './Logo';
 import { TrialBanner } from './TrialBanner';
 
-const navItems = [
+const baseNavItems = [
   { to: '/', label: 'Overview' },
   { to: '/program', label: 'Program' },
   { to: '/musicians', label: 'Musicians' },
@@ -28,6 +28,9 @@ const topicByPath: Record<string, HelpTopic> = {
 export function AppLayout(): JSX.Element {
   const { session, signOut } = useSession();
   const { pathname } = useLocation();
+  const navItems = session?.user.isPlatformAdmin
+    ? [...baseNavItems, { to: '/admin', label: 'Admin' }]
+    : baseNavItems;
 
   return (
     <div className="min-h-screen">
