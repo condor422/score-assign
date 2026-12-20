@@ -244,7 +244,7 @@ export function FormBuilderPage(): JSX.Element {
           : [
               ...prev.fields,
               {
-                key: 'groups',
+                key: generateUniqueKey('groups', new Set(prev.fields.map((f) => f.key))),
                 label: 'Which groups do you play in?',
                 helpText: 'Choose every group you play in.',
                 type: 'checkbox' as const,
