@@ -388,6 +388,121 @@ describe('public intake', () => {
       .set('x-tenant-slug', 'closed-co')
       .expect(403);
   });
+
+  it('omits disabled fields from public forms, skips them in validation/roles, and tolerates stale answers', async () => {
+    const session = await signIn('intake-co');
+    const forms = await request(app).get('/api/v1/forms').set(auth(session)).expect(200);
+    const form = (await request(app).get(`/api/v1/forms/${forms.body[0].id}`).set(auth(session)).expect(200)).body;
+
+    // Disabling a required engine role without an enabled replacement is rejected.
+    await request(app)
+      .put(`/api/v1/forms/${form.id}`)
+      .set(auth(session))
+      .send({
+        ...form,
+        fields: form.fields.map((f: { role?: string | null }) =>
+          f.role === 'name' ? { ...f, enabled: false } : f,
+        ),
+      })
+      .expect(400);
+
+    // Two fields with the same role are allowed when one is disabled, but not when both are enabled.
+    const extraPhone = {
+      key: 'mobile_phone',
+      label: 'Mobile Phone',
+      helpText: null,
+      type: 'phone',
+      role: 'phone',
+      required: false,
+      enabled: true,
+      options: [],
+      order: form.fields.length,
+    };
+    await request(app)
+      .put(`/api/v1/forms/${form.id}`)
+      .set(auth(session))
+      .send({ ...form, fields: [...form.fields, extraPhone] })
+      .expect(400);
+
+    const fieldsWithDisabled = form.fields.map((f: { key: string }) =>
+      f.key === 'phone' || f.key === 'member_status' ? { ...f, enabled: false } : f,
+    );
+    await request(app)
+      .put(`/api/v1/forms/${form.id}`)
+      .set(auth(session))
+      .send({ ...form, fields: [...fieldsWithDisabled, extraPhone] })
+      .expect(200);
+
+    // Disable both phone fields and member_status to test omission, validation skip, and stale answers.
+    await request(app)
+      .put(`/api/v1/forms/${form.id}`)
+      .set(auth(session))
+      .send({ ...form, fields: fieldsWithDisabled })
+      .expect(200);
+
+    const publicForm = await request(app)
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'intake-co')
+      .expect(200);
+    const publicKeys = publicForm.body.form.fields.map((f: { key: string }) => f.key);
+    expect(publicKeys).not.toContain('phone');
+    expect(publicKeys).not.toContain('member_status');
+    expect(publicKeys).toContain('name');
+
+    const flute = publicForm.body.instruments.find((i: { name: string }) => i.name === 'C Flute');
+    // Stale answer for disabled radio field (invalid option) and disabled phone role should not fail or populate normalized.phone.
+    await request(app)
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'intake-co')
+      .send({
+        answers: {
+          name: 'Stale Submitter',
+          email: 'stale@example.org',
+          phone: '602-555-9999',
+          member_status: 'unexpected_stale_value',
+          rehearsal_attendance: 'yes',
+          instruments: [flute.id],
+          experience: 'advanced',
+          difficulty: 'moderate',
+        },
+      })
+      .expect(201);
+
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    const stale = musicians.body.find((m: { email: string }) => m.email === 'stale@example.org');
+    expect(stale).toBeDefined();
+    expect(stale.phone).toBeNull();
+
+    // Returning musician confirming an update on a form with disabled phone keeps their saved phone.
+    const { emails } = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/public/forms/registration/responses')
+        .set('x-tenant-slug', 'intake-co')
+        .send({
+          answers: {
+            name: 'Ranked Player',
+            email: 'ranked@example.org',
+            rehearsal_attendance: 'yes',
+            instruments: [flute.id],
+            experience: 'advanced',
+            difficulty: 'moderate',
+          },
+        })
+        .expect(201),
+    );
+    const confirmEmail = emails.find((e) => e.to === 'ranked@example.org');
+    expect(confirmEmail).toBeDefined();
+    const token = linkToken(confirmEmail!.text, 'confirm-registration');
+    await request(app)
+      .post('/api/v1/public/registration/confirm')
+      .set('x-tenant-slug', 'intake-co')
+      .send({ token })
+      .expect(200);
+
+    const updatedMusicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    const ranked = updatedMusicians.body.find((m: { email: string }) => m.email === 'ranked@example.org');
+    expect(ranked.phone).toBe('602-555-0123');
+  });
 });
 
 describe('groups', () => {

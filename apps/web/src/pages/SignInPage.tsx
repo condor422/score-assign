@@ -5,7 +5,7 @@ import { ApiError } from '../lib/api';
 import { Logo } from '../components/Logo';
 
 export function SignInPage(): JSX.Element {
-  const { signIn } = useSession();
+  const { signIn, signedOutForInactivity } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +32,11 @@ export function SignInPage(): JSX.Element {
           <h1 className="text-lg font-semibold">Sign in to ScoreAssign</h1>
           <p className="hint">Part assignment for flute choirs and ensembles.</p>
         </div>
+        {signedOutForInactivity ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            You were signed out due to inactivity.
+          </div>
+        ) : null}
         <div>
           <label className="label" htmlFor="email">
             Email

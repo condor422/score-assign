@@ -7,10 +7,11 @@ import { asyncRoute, badRequest, conflict, notFound } from '../middleware/errors
 export const formsRouter = Router();
 formsRouter.use(requireAuth);
 
-/** Exactly one field may claim each engine-facing role. */
-function assertRolesUnique(fields: { role?: string | null; label: string }[]): void {
+/** Exactly one enabled field may claim each engine-facing role. */
+function assertRolesUnique(fields: { role?: string | null; label: string; enabled?: boolean }[]): void {
   const seen = new Set<string>();
   for (const field of fields) {
+    if (field.enabled === false) continue;
     if (!field.role) continue;
     if (seen.has(field.role)) {
       throw badRequest(`Two fields both act as "${field.role}"; only one is allowed`);
@@ -53,7 +54,11 @@ formsRouter.get(
     const { db } = tenantContext(req);
     const form = await db.IntakeForm.findById(req.params.id).lean();
     if (!form) throw notFound('Form not found');
-    res.json({ ...form, id: String(form._id) });
+    res.json({
+      ...form,
+      id: String(form._id),
+      fields: form.fields.map((f) => ({ ...f, enabled: f.enabled !== false })),
+    });
   }),
 );
 

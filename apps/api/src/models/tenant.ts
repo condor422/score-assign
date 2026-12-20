@@ -78,6 +78,7 @@ export interface FormFieldDoc {
   type: FieldType;
   role: FieldRole | null;
   required: boolean;
+  enabled: boolean;
   options: { value: string; label: string }[];
   order: number;
 }
@@ -105,6 +106,7 @@ const formFieldSubSchema = new Schema<FormFieldDoc>(
     type: { type: String, enum: fieldTypes, required: true },
     role: { type: String, enum: fieldRoles, default: null },
     required: { type: Boolean, default: false },
+    enabled: { type: Boolean, default: true },
     options: [
       new Schema({ value: { type: String, required: true }, label: { type: String, required: true } }, { _id: false }),
     ],

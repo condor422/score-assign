@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useSession } from '../auth/SessionContext';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CopyLinkButton } from '../components/CopyLinkButton';
 import type { FormSummary, PublicFormField } from '../lib/types';
 
@@ -15,6 +16,11 @@ interface FormDefinition {
   fields: PublicFormField[];
 }
 
+interface FormResponseSummary {
+  id: string;
+  answers: Record<string, unknown>;
+}
+
 const fieldTypeLabels: Record<PublicFormField['type'], string> = {
   text: 'Short text',
   longtext: 'Paragraph',
@@ -26,12 +32,82 @@ const fieldTypeLabels: Record<PublicFormField['type'], string> = {
   boolean: 'Yes / no',
 };
 
+const allFieldTypes = Object.keys(fieldTypeLabels) as PublicFormField['type'][];
+const REQUIRED_ROLES = new Set(['name', 'email', 'instruments']);
+const OPTIONAL_ROLES = ['phone', 'doubling', 'experience', 'difficulty', 'notes', 'groups'] as const;
+
+function isRequiredRole(role: string | null): boolean {
+  return role !== null && REQUIRED_ROLES.has(role);
+}
+
+function hasOptionsEditor(field: PublicFormField): boolean {
+  return (
+    (field.type === 'radio' || field.type === 'checkbox' || field.type === 'boolean') &&
+    field.role !== 'groups'
+  );
+}
+
+function getOptionValidationError(field: PublicFormField): string | null {
+  if (
+    (field.type === 'radio' || field.type === 'checkbox') &&
+    field.required &&
+    field.enabled !== false &&
+    field.options.length === 0
+  ) {
+    return 'Add at least one option for a required question.';
+  }
+  const seen = new Set<string>();
+  for (const option of field.options) {
+    const value = option.value.trim();
+    const label = option.label.trim();
+    if (!value || !label) {
+      return 'Every option must have a non-empty label and value.';
+    }
+    if (seen.has(value)) {
+      return `Option values must be unique ("${value}" is duplicated).`;
+    }
+    seen.add(value);
+  }
+  return null;
+}
+
+function generateUniqueKey(label: string, existingKeys: Set<string>): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const base = (/^[a-z]/.test(slug) ? slug : slug ? `q_${slug}` : 'question').slice(0, 50);
+  if (!existingKeys.has(base)) return base;
+  let suffix = 2;
+  while (existingKeys.has(`${base}_${suffix}`)) {
+    suffix += 1;
+  }
+  return `${base}_${suffix}`;
+}
+
+function hasAnswerValue(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
 export function FormBuilderPage(): JSX.Element {
   const queryClient = useQueryClient();
   const { session } = useSession();
   const [draft, setDraft] = useState<FormDefinition | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  const [newLabel, setNewLabel] = useState('');
+  const [newType, setNewType] = useState<PublicFormField['type']>('text');
+  const [newRequired, setNewRequired] = useState(false);
+  const [newRole, setNewRole] = useState('');
+
+  const [checkingDeleteKey, setCheckingDeleteKey] = useState<string | null>(null);
+  const [deletingField, setDeletingField] = useState<{
+    field: PublicFormField;
+    responseCount: number;
+  } | null>(null);
 
   const forms = useQuery({ queryKey: ['forms'], queryFn: () => api<FormSummary[]>('/forms') });
   const formId = forms.data?.[0]?.id ?? null;
@@ -42,7 +118,12 @@ export function FormBuilderPage(): JSX.Element {
   });
 
   useEffect(() => {
-    if (definition.data) setDraft(definition.data);
+    if (definition.data) {
+      setDraft({
+        ...definition.data,
+        fields: definition.data.fields.map((f) => ({ ...f, enabled: f.enabled !== false })),
+      });
+    }
   }, [definition.data]);
 
   const save = useMutation({
@@ -55,7 +136,10 @@ export function FormBuilderPage(): JSX.Element {
           description: next.description,
           status: next.status,
           confirmationMessage: next.confirmationMessage,
-          fields: next.fields,
+          fields: next.fields.map((field) => ({
+            ...field,
+            options: field.options.map((o) => ({ value: o.value.trim(), label: o.label.trim() })),
+          })),
         },
       }),
     onSuccess: () => {
@@ -81,6 +165,63 @@ export function FormBuilderPage(): JSX.Element {
     setDraft((prev) =>
       prev
         ? { ...prev, fields: prev.fields.map((f, i) => (i === index ? { ...f, ...patch } : f)) }
+        : prev,
+    );
+  };
+
+  const updateOption = (
+    fieldIndex: number,
+    optionIndex: number,
+    patch: Partial<{ value: string; label: string }>,
+  ): void => {
+    setSaved(false);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            fields: prev.fields.map((field, i) =>
+              i === fieldIndex
+                ? {
+                    ...field,
+                    options: field.options.map((option, j) =>
+                      j === optionIndex ? { ...option, ...patch } : option,
+                    ),
+                  }
+                : field,
+            ),
+          }
+        : prev,
+    );
+  };
+
+  const addOption = (fieldIndex: number): void => {
+    setSaved(false);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            fields: prev.fields.map((field, i) =>
+              i === fieldIndex
+                ? { ...field, options: [...field.options, { value: '', label: '' }] }
+                : field,
+            ),
+          }
+        : prev,
+    );
+  };
+
+  const removeOption = (fieldIndex: number, optionIndex: number): void => {
+    setSaved(false);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            fields: prev.fields.map((field, i) =>
+              i === fieldIndex
+                ? { ...field, options: field.options.filter((_, j) => j !== optionIndex) }
+                : field,
+            ),
+          }
         : prev,
     );
   };
@@ -111,18 +252,119 @@ export function FormBuilderPage(): JSX.Element {
           : [
               ...prev.fields,
               {
-                key: 'groups',
+                key: generateUniqueKey('groups', new Set(prev.fields.map((f) => f.key))),
                 label: 'Which groups do you play in?',
                 helpText: 'Choose every group you play in.',
                 type: 'checkbox' as const,
                 role: 'groups' as const,
                 required: false,
+                enabled: true,
                 options: [],
                 order: prev.fields.length,
               },
             ];
       return { ...prev, fields: fields.map((field, order) => ({ ...field, order })) };
     });
+  };
+
+  const claimedRoles = new Set(
+    draft.fields.filter((f) => f.enabled !== false && f.role).map((f) => f.role as string),
+  );
+  const availableRoles = OPTIONAL_ROLES.filter((role) => !claimedRoles.has(role));
+  const selectedRole = availableRoles.includes(newRole as (typeof OPTIONAL_ROLES)[number])
+    ? newRole
+    : '';
+
+  const handleAddQuestion = (event: React.FormEvent): void => {
+    event.preventDefault();
+    const trimmedLabel = newLabel.trim();
+    if (!trimmedLabel) return;
+
+    const existingKeys = new Set(draft.fields.map((f) => f.key));
+    const key = generateUniqueKey(trimmedLabel, existingKeys);
+    const role = selectedRole || null;
+    const fieldType: PublicFormField['type'] = role === 'groups' ? 'checkbox' : newType;
+    const options =
+      fieldType === 'boolean'
+        ? [
+            { value: 'yes', label: 'Yes' },
+            { value: 'no', label: 'No' },
+          ]
+        : (fieldType === 'radio' || fieldType === 'checkbox') && role !== 'groups'
+          ? [{ value: '', label: '' }]
+          : [];
+
+    setSaved(false);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            fields: [
+              ...prev.fields,
+              {
+                key,
+                label: trimmedLabel,
+                helpText: null,
+                type: fieldType,
+                role,
+                required: newRequired,
+                enabled: true,
+                options,
+                order: prev.fields.length,
+              },
+            ],
+          }
+        : prev,
+    );
+    setNewLabel('');
+    setNewType('text');
+    setNewRequired(false);
+    setNewRole('');
+  };
+
+  const handleDeleteClick = async (field: PublicFormField): Promise<void> => {
+    setCheckingDeleteKey(field.key);
+    setError(null);
+    try {
+      const responses = await api<FormResponseSummary[]>(`/forms/${draft.id}/responses`);
+      const responseCount = responses.filter((r) => hasAnswerValue(r.answers?.[field.key])).length;
+      setDeletingField({ field, responseCount });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Could not check existing responses');
+    } finally {
+      setCheckingDeleteKey(null);
+    }
+  };
+
+  const confirmDelete = (): void => {
+    if (!deletingField) return;
+    const keyToDelete = deletingField.field.key;
+    setSaved(false);
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            fields: prev.fields
+              .filter((f) => f.key !== keyToDelete)
+              .map((field, order) => ({ ...field, order })),
+          }
+        : prev,
+    );
+    setDeletingField(null);
+  };
+
+  const handleSave = (): void => {
+    for (const field of draft.fields) {
+      if (!hasOptionsEditor(field)) continue;
+      const optionError = getOptionValidationError(field);
+      if (optionError) {
+        setSaved(false);
+        setError(`"${field.label}": ${optionError}`);
+        return;
+      }
+    }
+    setError(null);
+    save.mutate(draft);
   };
 
   const publicUrl = `${window.location.protocol}//${session?.tenant.slug}.${window.location.host.replace(/^[^.]+\./, '')}/register/${draft.slug}`;
@@ -148,7 +390,7 @@ export function FormBuilderPage(): JSX.Element {
             className="btn-primary"
             type="button"
             disabled={save.isPending}
-            onClick={() => save.mutate(draft)}
+            onClick={handleSave}
           >
             {save.isPending ? 'Saving…' : 'Save form'}
           </button>
@@ -204,63 +446,221 @@ export function FormBuilderPage(): JSX.Element {
       </div>
 
       <div className="space-y-3">
-        {draft.fields.map((field, index) => (
-          <div key={field.key} className="card space-y-2">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex-1">
-                <input
-                  className="input font-medium"
-                  value={field.label}
-                  onChange={(e) => updateField(index, { label: e.target.value })}
-                />
-                <input
-                  className="input mt-2 text-sm"
-                  placeholder="Help text (optional)"
-                  value={field.helpText ?? ''}
-                  onChange={(e) => updateField(index, { helpText: e.target.value })}
-                />
-              </div>
-              <div className="flex flex-col items-end gap-1 text-xs text-slate-500">
-                <span className="badge bg-slate-100 text-slate-700">{fieldTypeLabels[field.type]}</span>
-                {field.role ? (
-                  <span className="badge bg-blue-100 text-blue-800" title="Used by the assignment engine">
-                    {field.role}
-                  </span>
-                ) : null}
-                <div className="flex gap-1">
-                  <button type="button" className="underline" onClick={() => moveField(index, -1)}>
-                    ↑
-                  </button>
-                  <button type="button" className="underline" onClick={() => moveField(index, 1)}>
-                    ↓
-                  </button>
+        {draft.fields.map((field, index) => {
+          const disabled = field.enabled === false;
+          const requiredRole = isRequiredRole(field.role);
+          const showOptions = hasOptionsEditor(field);
+          const optionError = showOptions ? getOptionValidationError(field) : null;
+
+          return (
+            <div
+              key={field.key}
+              className={`card space-y-2 ${disabled ? 'bg-slate-50 opacity-60' : ''}`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex-1">
+                  <input
+                    className="input font-medium"
+                    value={field.label}
+                    onChange={(e) => updateField(index, { label: e.target.value })}
+                  />
+                  <input
+                    className="input mt-2 text-sm"
+                    placeholder="Help text (optional)"
+                    value={field.helpText ?? ''}
+                    onChange={(e) => updateField(index, { helpText: e.target.value })}
+                  />
+                </div>
+                <div className="flex flex-col items-end gap-1 text-xs text-slate-500">
+                  <span className="badge bg-slate-100 text-slate-700">{fieldTypeLabels[field.type]}</span>
+                  {field.role ? (
+                    <span className="badge bg-blue-100 text-blue-800" title="Used by the assignment engine">
+                      {field.role}
+                    </span>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <button type="button" className="underline" onClick={() => moveField(index, -1)}>
+                      ↑
+                    </button>
+                    <button type="button" className="underline" onClick={() => moveField(index, 1)}>
+                      ↓
+                    </button>
+                    {!requiredRole ? (
+                      <button
+                        type="button"
+                        className="text-red-600 underline disabled:opacity-50"
+                        disabled={checkingDeleteKey === field.key}
+                        onClick={() => void handleDeleteClick(field)}
+                      >
+                        {checkingDeleteKey === field.key ? 'Checking…' : 'Delete'}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-4 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={field.required}
-                  onChange={(e) => updateField(index, { required: e.target.checked })}
-                />
-                Required
-              </label>
-              {field.options.length > 0 ? (
-                <span className="hint">
-                  Options: {field.options.map((option) => option.label).join(', ')}
-                </span>
+
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={field.required}
+                    onChange={(e) => updateField(index, { required: e.target.checked })}
+                  />
+                  Required
+                </label>
+                {!requiredRole ? (
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={!disabled}
+                      onChange={(e) => updateField(index, { enabled: e.target.checked })}
+                    />
+                    Enabled
+                  </label>
+                ) : null}
+              </div>
+
+              {showOptions ? (
+                <div className="space-y-2 border-t border-slate-100 pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-slate-600">Options</span>
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-teal underline"
+                      onClick={() => addOption(index)}
+                    >
+                      Add option
+                    </button>
+                  </div>
+                  {field.options.map((option, optionIndex) => (
+                    <div key={optionIndex} className="flex items-center gap-2">
+                      <input
+                        className="input text-sm"
+                        placeholder="Label"
+                        aria-label="Option label"
+                        value={option.label}
+                        onChange={(e) => updateOption(index, optionIndex, { label: e.target.value })}
+                      />
+                      <input
+                        className="input text-sm"
+                        placeholder="Value"
+                        aria-label="Option value"
+                        value={option.value}
+                        onChange={(e) => updateOption(index, optionIndex, { value: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="text-xs text-red-600 underline"
+                        onClick={() => removeOption(index, optionIndex)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {optionError ? <p className="text-xs text-red-600">{optionError}</p> : null}
+                </div>
+              ) : null}
+
+              {field.role === 'groups' ? (
+                <p className="hint">Musicians choose from your workspace groups; their answers set their groups.</p>
               ) : null}
             </div>
-            {field.role === 'groups' ? (
-              <p className="hint">Musicians choose from your workspace groups; their answers set their groups.</p>
-            ) : null}
+          );
+        })}
+
+        <form onSubmit={handleAddQuestion} className="card space-y-3">
+          <h2 className="text-sm font-semibold text-slate-800">Add question</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="label" htmlFor="new-field-label">
+                Question label
+              </label>
+              <input
+                id="new-field-label"
+                className="input"
+                placeholder="e.g. T-shirt size"
+                value={newLabel}
+                onChange={(e) => setNewLabel(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="new-field-type">
+                Type
+              </label>
+              <select
+                id="new-field-type"
+                className="input"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as PublicFormField['type'])}
+              >
+                {allFieldTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {fieldTypeLabels[type]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="new-field-role">
+                Role
+              </label>
+              <select
+                id="new-field-role"
+                className="input"
+                value={selectedRole}
+                onChange={(e) => {
+                  const nextRole = e.target.value;
+                  setNewRole(nextRole);
+                  if (nextRole === 'groups') setNewType('checkbox');
+                }}
+              >
+                <option value="">None</option>
+                {availableRoles.map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        ))}
+          <div className="flex items-center justify-between">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={newRequired}
+                onChange={(e) => setNewRequired(e.target.checked)}
+              />
+              Required
+            </label>
+            <button type="submit" className="btn-secondary">
+              Add question
+            </button>
+          </div>
+        </form>
+
         <button type="button" className="btn-secondary" onClick={toggleGroupsQuestion}>
           {groupsIndex >= 0 ? 'Remove the groups question' : 'Add a groups question'}
         </button>
       </div>
+
+      {deletingField ? (
+        <ConfirmDialog
+          title="Delete question?"
+          confirmLabel="Delete question"
+          onConfirm={confirmDelete}
+          onCancel={() => setDeletingField(null)}
+        >
+          <p>Remove &ldquo;{deletingField.field.label}&rdquo; from this form?</p>
+          {deletingField.responseCount > 0 ? (
+            <p className="mt-2 font-medium text-amber-800">
+              {deletingField.responseCount} existing{' '}
+              {deletingField.responseCount === 1 ? 'response includes' : 'responses include'} an
+              answer to this question.
+            </p>
+          ) : null}
+        </ConfirmDialog>
+      ) : null}
     </div>
   );
 }

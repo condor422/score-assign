@@ -59,6 +59,7 @@ export function validateAndNormalize(
   }
 
   for (const field of fields) {
+    if (field.enabled === false) continue;
     const value = answers[field.key];
     const empty =
       value === undefined ||
@@ -74,6 +75,7 @@ export function validateAndNormalize(
 
   const byRole = new Map<FieldRole, string>();
   for (const field of fields) {
+    if (field.enabled === false) continue;
     if (field.role) byRole.set(field.role, field.key);
   }
   const read = (role: FieldRole): unknown => {
