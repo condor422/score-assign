@@ -96,6 +96,12 @@ To enable it, store the key as a secret, grant the runtime account access as
 above, and add `SENDGRID_API_KEY=sendgrid-api-key:latest` to `--set-secrets` and
 `EMAIL_PROVIDER=sendgrid` to `--set-env-vars` in `cloudbuild.yaml`.
 
+### Platform admins
+
+| Variable | Meaning |
+| --- | --- |
+| `PLATFORM_ADMIN_EMAILS` | Comma-separated bootstrap list of email addresses auto-granted `isPlatformAdmin` on sign-in or session refresh (case-insensitive, whitespace trimmed). Grants are persisted to `PlatformUser`; removing an email from the env var does not revoke an already-persisted flag (revocation stays a MongoDB update or future admin-UI action) |
+
 ### MongoDB
 
 Cloud Run has no managed MongoDB, so use MongoDB Atlas (or a self-managed

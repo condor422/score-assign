@@ -13,6 +13,8 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-only-refresh-secret-change-me'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().default(30),
+  // Comma-separated emails auto-granted platform-admin access on sign-in or refresh.
+  PLATFORM_ADMIN_EMAILS: z.string().default(''),
   APP_ROOT_DOMAIN: z.string().default('scoreassign.com'),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
   // Proxies in front of the API that append to X-Forwarded-For: 1 for Cloud Run
@@ -59,7 +61,16 @@ export const config = {
       .map((o) => o.trim())
       .filter(Boolean),
   ],
+  platformAdminEmails: new Set(
+    env.PLATFORM_ADMIN_EMAILS.split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  ),
 };
+
+export function isBootstrapAdminEmail(email: string): boolean {
+  return config.platformAdminEmails.has(email.trim().toLowerCase());
+}
 
 /**
  * Secrets must never fall back to development defaults in production, or a

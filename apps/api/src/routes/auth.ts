@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import argon2 from 'argon2';
-import type { Types } from 'mongoose';
+import type { HydratedDocument, Types } from 'mongoose';
 import rateLimit from 'express-rate-limit';
 import {
   acceptInviteSchema,
@@ -13,7 +13,7 @@ import {
   signupSchema,
   verifyEmailSchema,
 } from '@score-assign/shared';
-import { config } from '../config.js';
+import { config, isBootstrapAdminEmail } from '../config.js';
 import { getBaseConnection } from '../db/connection.js';
 import { platformModels, type PlatformUserDoc, type TenantDoc } from '../models/platform.js';
 import { asyncRoute, badRequest, conflict, unauthorized } from '../middleware/errors.js';
@@ -113,6 +113,13 @@ function clearHostOnlyRefreshCookie(res: Response): void {
 function setRefreshCookie(res: Response, token: string): void {
   clearHostOnlyRefreshCookie(res);
   res.cookie(REFRESH_COOKIE, token, refreshCookieOptions());
+}
+
+async function applyBootstrapAdmin(user: HydratedDocument<PlatformUserDoc>): Promise<void> {
+  if (!user.isPlatformAdmin && isBootstrapAdminEmail(user.email)) {
+    user.isPlatformAdmin = true;
+    await user.save();
+  }
 }
 
 function sessionPayload(
@@ -232,7 +239,7 @@ authRouter.post(
 
     const membership = { tenantId: tenant._id, role: 'owner' as const };
     const existing = await PlatformUser.findOne({ email: pending.email });
-    let user: PlatformUserDoc;
+    let user: HydratedDocument<PlatformUserDoc>;
     if (existing) {
       // An account left with no workspaces (e.g. removed from a team) is reused.
       existing.name = pending.name;
@@ -255,6 +262,8 @@ authRouter.post(
     await sendQuietly(
       welcomeEmail({ to: user.email, name: user.name, tenantName: tenant.name, tenantSlug: tenant.slug }),
     );
+
+    await applyBootstrapAdmin(user);
 
     const refresh = await issueRefreshToken(user._id);
     setRefreshCookie(res, refresh);
@@ -370,6 +379,7 @@ authRouter.post(
 
     user.lastLoginAt = new Date();
     await user.save();
+    await applyBootstrapAdmin(user);
 
     const refresh = await issueRefreshToken(user._id);
     setRefreshCookie(res, refresh);
@@ -414,6 +424,8 @@ authRouter.post(
       ? user.memberships.find((m) => String(m.tenantId) === String(tenant._id))
       : undefined;
     if (!tenant || !membership) throw unauthorized('No access to this workspace');
+
+    await applyBootstrapAdmin(user);
 
     const refresh = await issueRefreshToken(user._id);
     setRefreshCookie(res, refresh);
@@ -499,6 +511,8 @@ authRouter.post(
     await sendQuietly(
       welcomeEmail({ to: user.email, name: user.name, tenantName: tenant.name, tenantSlug: tenant.slug }),
     );
+
+    await applyBootstrapAdmin(user);
 
     const refresh = await issueRefreshToken(user._id);
     setRefreshCookie(res, refresh);
