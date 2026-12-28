@@ -94,13 +94,18 @@ are written to the log unless SendGrid is enabled:
 
 To enable it, store the key as a secret, grant the runtime account access as
 above, and add `SENDGRID_API_KEY=sendgrid-api-key:latest` to `--set-secrets` and
-`EMAIL_PROVIDER=sendgrid` to `--set-env-vars` in `cloudbuild.yaml`.
+`EMAIL_PROVIDER=sendgrid` to `--update-env-vars` in `cloudbuild.yaml`.
 
 ### Platform admins
 
 | Variable | Meaning |
 | --- | --- |
 | `PLATFORM_ADMIN_EMAILS` | Comma-separated bootstrap list of email addresses auto-granted `isPlatformAdmin` on sign-in or session refresh (case-insensitive, whitespace trimmed). Grants are persisted to `PlatformUser`; removing an email from the env var does not revoke an already-persisted flag (revocation stays a MongoDB update or future admin-UI action) |
+
+Because `deploy/cloudbuild.yaml` uses `--update-env-vars` for `score-assign-api`,
+`PLATFORM_ADMIN_EMAILS` can be configured directly on the Cloud Run service (e.g.
+`gcloud run services update score-assign-api --region "$REGION" --update-env-vars "^@^PLATFORM_ADMIN_EMAILS=a@example.com,b@example.com"`)
+and will be preserved across routine deploys.
 
 ### MongoDB
 
