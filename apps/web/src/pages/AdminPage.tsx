@@ -713,7 +713,7 @@ function DiscountCodeRow({
               />
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-4">
             <div className="flex gap-4 text-xs font-medium text-slate-700">
               <label className="flex items-center gap-1.5">
                 <input
