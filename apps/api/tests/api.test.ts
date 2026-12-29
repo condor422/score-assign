@@ -93,6 +93,7 @@ beforeAll(async () => {
   // Every scenario signs up from the same address; keep the limiter out of the way.
   process.env.AUTH_RATE_LIMIT = '10000';
   process.env.AUTH_EMAIL_MIN_RESPONSE_MS = '0';
+  process.env.PLATFORM_ADMIN_EMAILS = ' Owner@bootstrap-admin.example.org , , owner@bootstrap-refresh.example.org ';
   process.env.LOCAL_STORAGE_DIR = mkdtempSync(path.join(tmpdir(), 'score-assign-uploads-'));
 
   const { connect } = await import('../src/db/connection.js');
@@ -1945,6 +1946,67 @@ describe('user profile', () => {
 
     const adminProfile = await request(app).get('/api/v1/profile').set(adminHeaders).expect(200);
     expect(adminProfile.body.user.isPlatformAdmin).toBe(true);
+  });
+
+  it('auto-grants and persists isPlatformAdmin for emails in PLATFORM_ADMIN_EMAILS', async () => {
+    const { PlatformUser } = await platform();
+
+    // Signup verification grants bootstrap admin immediately when email is configured.
+    const adminSession = await signup('bootstrap-admin', 'Bootstrap Admin');
+    await request(app).get('/api/v1/admin/tenants').set(auth(adminSession)).expect(200);
+
+    // Simulate an existing non-admin user whose email was later added to PLATFORM_ADMIN_EMAILS.
+    const adminEmail = 'owner@bootstrap-admin.example.org';
+    await PlatformUser.updateOne({ email: adminEmail }, { $set: { isPlatformAdmin: false } });
+
+    const loginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: adminEmail, password: 'SuperSecret123', tenantSlug: 'bootstrap-admin' })
+      .expect(200);
+    expect(loginRes.body.user.isPlatformAdmin).toBe(true);
+
+    await request(app)
+      .get('/api/v1/admin/tenants')
+      .set({ Authorization: `Bearer ${loginRes.body.accessToken as string}` })
+      .expect(200);
+
+    const persistedAfterLogin = await PlatformUser.findOne({ email: adminEmail }).lean();
+    expect(persistedAfterLogin?.isPlatformAdmin).toBe(true);
+
+    // Refresh also grants and persists bootstrap admin if the DB flag was false.
+    await signup('bootstrap-refresh', 'Bootstrap Refresh');
+    const refreshEmail = 'owner@bootstrap-refresh.example.org';
+    const refreshAgent = request.agent(app);
+    await refreshAgent
+      .post('/api/v1/auth/login')
+      .send({ email: refreshEmail, password: 'SuperSecret123', tenantSlug: 'bootstrap-refresh' })
+      .expect(200);
+    await PlatformUser.updateOne({ email: refreshEmail }, { $set: { isPlatformAdmin: false } });
+
+    const refreshRes = await refreshAgent
+      .post('/api/v1/auth/refresh')
+      .set('x-tenant-slug', 'bootstrap-refresh')
+      .expect(200);
+    expect(refreshRes.body.user.isPlatformAdmin).toBe(true);
+    await request(app)
+      .get('/api/v1/admin/tenants')
+      .set({ Authorization: `Bearer ${refreshRes.body.accessToken as string}` })
+      .expect(200);
+    const persistedAfterRefresh = await PlatformUser.findOne({ email: refreshEmail }).lean();
+    expect(persistedAfterRefresh?.isPlatformAdmin).toBe(true);
+
+    // A user not in PLATFORM_ADMIN_EMAILS remains non-admin and cannot access admin routes.
+    const regularLogin = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'owner@choir-a.example.org', password: 'SuperSecret123', tenantSlug: 'choir-a' })
+      .expect(200);
+    expect(regularLogin.body.user.isPlatformAdmin).toBe(false);
+    await request(app)
+      .get('/api/v1/admin/tenants')
+      .set({ Authorization: `Bearer ${regularLogin.body.accessToken as string}` })
+      .expect(403);
+    const regularUser = await PlatformUser.findOne({ email: 'owner@choir-a.example.org' }).lean();
+    expect(regularUser?.isPlatformAdmin).toBe(false);
   });
 });
 
