@@ -10,6 +10,7 @@ import {
 import { config } from '../config.js';
 import { getBaseConnection } from '../db/connection.js';
 import { logger } from '../logger.js';
+import { badRequest } from '../middleware/errors.js';
 import { platformModels } from '../models/platform.js';
 
 export interface CheckoutRequest {
@@ -90,11 +91,14 @@ export interface ResolvedPlan {
   limits: PlanLimits;
 }
 
-/** Reads the active Plan document from the platform DB, falling back to planCatalog. */
+/** Reads the Plan document from the platform DB, rejecting inactive plans and falling back to planCatalog only when no doc exists. */
 export async function resolvePlan(planKey: PlanKey): Promise<ResolvedPlan> {
   const { Plan } = platformModels(getBaseConnection());
-  const doc = await Plan.findOne({ key: planKey, active: true }).lean();
+  const doc = await Plan.findOne({ key: planKey }).lean();
   const fallback = planCatalog.find((p) => p.key === planKey)!;
+  if (doc && !doc.active) {
+    throw badRequest('That plan is not currently available');
+  }
   if (!doc) return fallback;
   return {
     key: doc.key,

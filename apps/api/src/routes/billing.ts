@@ -72,7 +72,7 @@ billingRouter.get(
       plans: (plans.length > 0 ? plans : planCatalog).map((p) => ({
         key: p.key,
         name: p.name,
-        priceCents: p.key === 'free' ? p.priceCents : listPriceCents(p.key),
+        priceCents: plans.length > 0 ? p.priceCents : p.key === 'free' ? p.priceCents : listPriceCents(p.key),
         interval: planCatalog.find((c) => c.key === p.key)?.interval ?? p.interval,
         limits: p.limits,
       })),
@@ -94,15 +94,16 @@ billingRouter.post(
   asyncRoute(async (req: Request, res) => {
     const { tenant } = tenantContext(req);
     const planKey = paidPlanKeySchema.default('annual').parse(req.body?.planKey);
+    const plan = await resolvePlan(planKey);
     const code = String(req.body?.discountCode ?? '').trim();
     if (!code) {
-      res.json(quotePrice(listPriceCents(planKey), null, planKey));
+      res.json(quotePrice(plan.priceCents, null, planKey));
       return;
     }
     const discount = await resolveDiscount(code, tenant, planKey);
     res.json({
       ...quotePrice(
-        listPriceCents(planKey),
+        plan.priceCents,
         {
           code: discount.code,
           label: discount.label,
@@ -129,6 +130,8 @@ billingRouter.post(
     const input = checkoutSchema.parse(req.body);
     const { Tenant, Subscription, DiscountCode, Redemption } = platformModels(getBaseConnection());
 
+    const plan = await resolvePlan(input.planKey);
+
     const discount = input.discountCode
       ? await resolveDiscount(input.discountCode, tenant, input.planKey)
       : null;
@@ -138,7 +141,7 @@ billingRouter.post(
       tenantSlug: tenant.slug,
       customerEmail: tenant.contactEmail,
       planKey: input.planKey,
-      listPriceCents: listPriceCents(input.planKey),
+      listPriceCents: plan.priceCents,
       discount: discount
         ? {
             code: discount.code,
@@ -149,7 +152,6 @@ billingRouter.post(
         : null,
     });
 
-    const plan = await resolvePlan(input.planKey);
     const periodEnd = addBillingPeriod(new Date(), plan.interval);
 
     await Subscription.create({
