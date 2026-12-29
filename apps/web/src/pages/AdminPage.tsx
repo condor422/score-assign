@@ -199,7 +199,7 @@ function TenantDetailPanel({
     queryFn: () => api<AdminTenantDetail>(`/admin/tenants/${tenantId}`),
   });
 
-  const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState<TenantStatus>('trialing');
   const [plan, setPlan] = useState<PlanKey>('free');
   const [maxSeats, setMaxSeats] = useState('1');
@@ -212,8 +212,11 @@ function TenantDetailPanel({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!detail.data || detail.data.id === loadedTenantId) return;
-    setLoadedTenantId(detail.data.id);
+    setDirty(false);
+  }, [tenantId]);
+
+  useEffect(() => {
+    if (!detail.data || dirty) return;
     setStatus(detail.data.status);
     setPlan(detail.data.plan);
     setMaxSeats(String(detail.data.limits.maxSeats));
@@ -224,7 +227,7 @@ function TenantDetailPanel({
     setPendingVerification(detail.data.pendingVerification);
     setVerificationNotes(detail.data.verificationNotes ?? '');
     setError(null);
-  }, [detail.data, loadedTenantId]);
+  }, [detail.data, dirty]);
 
   const verify = useMutation({
     mutationFn: () =>
@@ -271,6 +274,7 @@ function TenantDetailPanel({
     },
     onSuccess: (updated) => {
       setError(null);
+      setDirty(false);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tenants'] });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tenant', tenantId] });
       onSaved(`Updated workspace "${updated.name}".`);
@@ -386,6 +390,7 @@ function TenantDetailPanel({
 
         <form
           className="space-y-3"
+          onChange={() => setDirty(true)}
           onSubmit={(e) => {
             e.preventDefault();
             save.mutate();
