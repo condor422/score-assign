@@ -2187,6 +2187,28 @@ describe('platform admin routes', () => {
       .set(auth(admin))
       .send({ limits: annualBefore.limits })
       .expect(200);
+
+    // Deactivating a plan blocks quote and checkout instead of falling back to catalog defaults.
+    await request(app)
+      .patch('/api/v1/admin/plans/monthly')
+      .set(auth(admin))
+      .send({ active: false })
+      .expect(200);
+    await request(app)
+      .post('/api/v1/billing/quote')
+      .set(auth(regular))
+      .send({ planKey: 'monthly' })
+      .expect(400);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(regular))
+      .send({ planKey: 'monthly' })
+      .expect(400);
+    await request(app)
+      .patch('/api/v1/admin/plans/monthly')
+      .set(auth(admin))
+      .send({ active: true })
+      .expect(200);
   });
 
   it('returns tenant detail, updates tenant with audit, and verifies discount eligibility', async () => {
@@ -2255,5 +2277,13 @@ describe('platform admin routes', () => {
 
     const audit = await AuditLog.findOne({ action: 'admin.tenant_updated', targetId: tenantId }).lean();
     expect(audit).not.toBeNull();
+
+    // Platform admin cannot suspend their own signed-in workspace.
+    const adminTenant = await Tenant.findOne({ slug: 'adm-staff' }).lean();
+    await request(app)
+      .patch(`/api/v1/admin/tenants/${String(adminTenant!._id)}`)
+      .set(auth(admin))
+      .send({ status: 'suspended' })
+      .expect(400);
   });
 });
