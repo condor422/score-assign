@@ -23,6 +23,7 @@ const topicByPath: Record<string, HelpTopic> = {
   '/form': 'form',
   '/billing': 'billing',
   '/profile': 'profile',
+  '/admin': 'admin',
 };
 
 export function AppLayout(): JSX.Element {

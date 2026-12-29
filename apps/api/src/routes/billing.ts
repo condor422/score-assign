@@ -12,7 +12,7 @@ import { platformModels, type DiscountCodeDoc, type TenantDoc } from '../models/
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
 import { effectiveLimits, isTrialExpired } from '../middleware/entitlements.js';
-import { billingProvider, listPriceCents } from '../services/billing.js';
+import { billingProvider, listPriceCents, resolvePlan } from '../services/billing.js';
 import { recordAudit } from '../services/audit.js';
 
 export const billingRouter = Router();
@@ -149,7 +149,7 @@ billingRouter.post(
         : null,
     });
 
-    const plan = planCatalog.find((p) => p.key === input.planKey)!;
+    const plan = await resolvePlan(input.planKey);
     const periodEnd = addBillingPeriod(new Date(), plan.interval);
 
     await Subscription.create({

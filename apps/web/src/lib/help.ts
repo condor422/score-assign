@@ -9,7 +9,8 @@ export type HelpTopic =
   | 'sign-in'
   | 'sign-up'
   | 'intake'
-  | 'portal';
+  | 'portal'
+  | 'admin';
 
 export interface HelpSection {
   heading: string;
@@ -313,6 +314,34 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'The list starts with the parts for your own groups. Use the group chips to show one or more groups, or "All groups" to see everything.',
           'If you play in two groups, such as Monday and Wednesday, you get parts for each group separately.',
+        ],
+      },
+    ],
+  },
+  admin: {
+    title: 'Admin',
+    summary: 'Platform tools for managing plans, reviewing workspaces and maintaining discount codes.',
+    sections: [
+      {
+        heading: 'Plans',
+        body: [
+          'Edit each plan\u2019s price, active toggle and limits (seats, parts, musicians and songs).',
+          'Limit changes apply to new checkouts only. Existing workspaces keep their stored limits until you edit them under Tenants.',
+        ],
+      },
+      {
+        heading: 'Tenants',
+        body: [
+          'Click any workspace row to view its contact email, subscriptions, discount redemptions and current limits.',
+          'Workspaces with a "Pending verification" badge used a verification-gated discount code. After reviewing their proof of eligibility, press "Verify discount" to clear the hold.',
+          'Use the edit form to adjust a workspace\u2019s status, plan, per-tenant limits, renewal date or verification notes.',
+        ],
+      },
+      {
+        heading: 'Discount codes',
+        body: [
+          'Create new codes for students, teachers, 501(c)(3) non-profits or promotions, choosing a percent or fixed amount off and which plans they apply to.',
+          'Edit an existing code in place or toggle it inactive to stop new redemptions without deleting past records.',
         ],
       },
     ],

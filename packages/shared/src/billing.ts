@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { planKeySchema, type PaidPlanKey, type PlanKey } from './domain.js';
+import { planKeySchema, tenantStatusSchema, type PaidPlanKey, type PlanKey } from './domain.js';
 
 /** Caps enforced by the entitlements middleware on every create/import. */
 export interface PlanLimits {
@@ -15,6 +15,23 @@ export const planLimitsSchema = z.object({
   maxSongs: z.number().int().min(1),
   maxSeats: z.number().int().min(1),
 });
+
+export const adminPlanPatchSchema = z.object({
+  limits: planLimitsSchema.optional(),
+  priceCents: z.number().int().min(0).optional(),
+  active: z.boolean().optional(),
+});
+export type AdminPlanPatch = z.infer<typeof adminPlanPatchSchema>;
+
+export const adminTenantPatchSchema = z.object({
+  status: tenantStatusSchema.optional(),
+  plan: planKeySchema.optional(),
+  limits: planLimitsSchema.optional(),
+  currentPeriodEnd: z.coerce.date().nullable().optional(),
+  pendingVerification: z.boolean().optional(),
+  verificationNotes: z.string().max(2000).nullable().optional(),
+});
+export type AdminTenantPatch = z.infer<typeof adminTenantPatchSchema>;
 
 export const UNLIMITED = 1_000_000;
 

@@ -27,6 +27,7 @@ export interface TenantDoc {
   discountCodeId: Types.ObjectId | null;
   /** Set when a code requires proof (student ID, 501c3 letter) before it applies. */
   pendingVerification: boolean;
+  verificationNotes: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,6 +56,7 @@ const tenantSchema = new Schema<TenantDoc>(
     currentPeriodEnd: { type: Date, default: null },
     discountCodeId: { type: Schema.Types.ObjectId, default: null },
     pendingVerification: { type: Boolean, default: false },
+    verificationNotes: { type: String, default: null },
   },
   { timestamps: true },
 );

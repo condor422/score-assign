@@ -310,3 +310,66 @@ export interface MyParts {
     files: { id: string; filename: string }[];
   }[];
 }
+
+export interface AdminPlan {
+  key: 'free' | 'monthly' | 'annual';
+  name: string;
+  priceCents: number;
+  interval: 'month' | 'year';
+  limits: { maxParts: number; maxMusicians: number; maxSongs: number; maxSeats: number };
+  active: boolean;
+}
+
+export interface AdminTenantSummary {
+  id: string;
+  slug: string;
+  name: string;
+  status: 'trialing' | 'active' | 'past_due' | 'canceled' | 'suspended';
+  plan: 'free' | 'monthly' | 'annual';
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
+  pendingVerification: boolean;
+}
+
+export interface AdminTenantDetail extends AdminTenantSummary {
+  contactEmail: string;
+  limits: { maxParts: number; maxMusicians: number; maxSongs: number; maxSeats: number };
+  discountCodeId: string | null;
+  discountCode: { id: string; code: string; label: string } | null;
+  verificationNotes: string | null;
+  subscriptions: {
+    id: string;
+    planKey: 'free' | 'monthly' | 'annual';
+    provider: string;
+    status: string;
+    listPriceCents: number;
+    discountCents: number;
+    amountCents: number;
+    currentPeriodStart: string | null;
+    currentPeriodEnd: string | null;
+    createdAt: string;
+  }[];
+  redemptions: {
+    id: string;
+    discountCodeId: string;
+    code: string | null;
+    label: string | null;
+    createdAt: string;
+  }[];
+}
+
+export interface AdminDiscountCode {
+  id: string;
+  code: string;
+  label: string;
+  category: 'student' | 'teacher' | 'nonprofit' | 'promo';
+  type: 'percent' | 'fixed';
+  value: number;
+  appliesToPlanKeys: ('free' | 'monthly' | 'annual')[];
+  maxRedemptions: number | null;
+  redemptionCount: number;
+  requiresVerification: boolean;
+  validFrom: string | null;
+  validUntil: string | null;
+  active: boolean;
+}
