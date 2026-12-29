@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { quotePrice, type PaidPlanKey, type PriceQuote } from '@score-assign/shared';
+import {
+  planCatalog,
+  quotePrice,
+  type PaidPlanKey,
+  type PlanKey,
+  type PlanLimits,
+  type PriceQuote,
+} from '@score-assign/shared';
 import { config } from '../config.js';
+import { getBaseConnection } from '../db/connection.js';
 import { logger } from '../logger.js';
+import { badRequest } from '../middleware/errors.js';
+import { platformModels } from '../models/platform.js';
 
 export interface CheckoutRequest {
   tenantId: string;
@@ -71,6 +81,37 @@ class StubBillingProvider implements BillingProvider {
 /** List price for a paid plan; overridable per environment. */
 export function listPriceCents(planKey: PaidPlanKey): number {
   return planKey === 'monthly' ? config.MONTHLY_PRICE_CENTS : config.ANNUAL_PRICE_CENTS;
+}
+
+export interface ResolvedPlan {
+  key: PlanKey;
+  name: string;
+  priceCents: number;
+  interval: 'month' | 'year';
+  limits: PlanLimits;
+}
+
+/** Reads the Plan document from the platform DB, rejecting inactive plans and falling back to planCatalog only when no doc exists. */
+export async function resolvePlan(planKey: PlanKey): Promise<ResolvedPlan> {
+  const { Plan } = platformModels(getBaseConnection());
+  const doc = await Plan.findOne({ key: planKey }).lean();
+  const fallback = planCatalog.find((p) => p.key === planKey)!;
+  if (doc && !doc.active) {
+    throw badRequest('That plan is not currently available');
+  }
+  if (!doc) return fallback;
+  return {
+    key: doc.key,
+    name: doc.name,
+    priceCents: doc.priceCents,
+    interval: doc.interval ?? fallback.interval,
+    limits: {
+      maxParts: doc.limits.maxParts,
+      maxMusicians: doc.limits.maxMusicians,
+      maxSongs: doc.limits.maxSongs,
+      maxSeats: doc.limits.maxSeats,
+    },
+  };
 }
 
 export function billingProvider(): BillingProvider {

@@ -2123,3 +2123,167 @@ describe('workspace instruments', () => {
     expect(readded.body.key).toBe('contrabass_flute');
   });
 });
+
+describe('platform admin routes', () => {
+  async function createAdminAndRegular() {
+    await signup('adm-staff', 'Admin Staff');
+    const { PlatformUser } = await platform();
+    await PlatformUser.updateOne(
+      { email: 'owner@adm-staff.example.org' },
+      { $set: { isPlatformAdmin: true } },
+    );
+    const admin = await signIn('adm-staff');
+    const regular = await signup('adm-user', 'Regular User');
+    return { admin, regular };
+  }
+
+  it('lists and updates plans for platform admins only, records audit, and checkout uses DB limits', async () => {
+    const { admin, regular } = await createAdminAndRegular();
+
+    await request(app).get('/api/v1/admin/plans').set(auth(regular)).expect(403);
+    await request(app)
+      .patch('/api/v1/admin/plans/annual')
+      .set(auth(regular))
+      .send({ limits: { maxParts: 1000000, maxMusicians: 1000000, maxSongs: 1000000, maxSeats: 70 } })
+      .expect(403);
+
+    const list = await request(app).get('/api/v1/admin/plans').set(auth(admin)).expect(200);
+    expect(list.body.map((p: { key: string }) => p.key)).toEqual(['free', 'monthly', 'annual']);
+
+    const annualBefore = list.body.find((p: { key: string }) => p.key === 'annual');
+    const patched = await request(app)
+      .patch('/api/v1/admin/plans/annual')
+      .set(auth(admin))
+      .send({
+        limits: { ...annualBefore.limits, maxSeats: 70 },
+        priceCents: annualBefore.priceCents,
+        active: true,
+      })
+      .expect(200);
+    expect(patched.body.limits.maxSeats).toBe(70);
+
+    // Persisted in DB and recorded in AuditLog.
+    const { Plan, Tenant, AuditLog } = await platform();
+    const persistedPlan = await Plan.findOne({ key: 'annual' }).lean();
+    expect(persistedPlan?.limits.maxSeats).toBe(70);
+
+    const audit = await AuditLog.findOne({ action: 'admin.plan_updated', targetId: 'annual' }).lean();
+    expect(audit).not.toBeNull();
+
+    // Checkout on a tenant picks up the DB-stored maxSeats (70).
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(regular))
+      .send({ planKey: 'annual', discountCode: 'STUDENT30' })
+      .expect(201);
+
+    const tenant = await Tenant.findOne({ slug: 'adm-user' }).lean();
+    expect(tenant?.limits.maxSeats).toBe(70);
+    expect(tenant?.pendingVerification).toBe(true);
+
+    // Restore original annual limits so other tests aren't affected.
+    await request(app)
+      .patch('/api/v1/admin/plans/annual')
+      .set(auth(admin))
+      .send({ limits: annualBefore.limits })
+      .expect(200);
+
+    // Deactivating a plan blocks quote and checkout instead of falling back to catalog defaults.
+    await request(app)
+      .patch('/api/v1/admin/plans/monthly')
+      .set(auth(admin))
+      .send({ active: false })
+      .expect(200);
+    await request(app)
+      .post('/api/v1/billing/quote')
+      .set(auth(regular))
+      .send({ planKey: 'monthly' })
+      .expect(400);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(regular))
+      .send({ planKey: 'monthly' })
+      .expect(400);
+    await request(app)
+      .patch('/api/v1/admin/plans/monthly')
+      .set(auth(admin))
+      .send({ active: true })
+      .expect(200);
+  });
+
+  it('returns tenant detail, updates tenant with audit, and verifies discount eligibility', async () => {
+    const admin = await signIn('adm-staff');
+    const regular = await signIn('adm-user');
+    const { Tenant, AuditLog } = await platform();
+    const tenant = await Tenant.findOne({ slug: 'adm-user' }).lean();
+    const tenantId = String(tenant!._id);
+
+    // Non-platform-admin gets 403 on detail, patch, and verify-discount.
+    await request(app).get(`/api/v1/admin/tenants/${tenantId}`).set(auth(regular)).expect(403);
+    await request(app)
+      .patch(`/api/v1/admin/tenants/${tenantId}`)
+      .set(auth(regular))
+      .send({ status: 'suspended' })
+      .expect(403);
+    await request(app)
+      .post(`/api/v1/admin/tenants/${tenantId}/verify-discount`)
+      .set(auth(regular))
+      .expect(403);
+
+    // GET /admin/tenants/:id includes joined discountCode, subscriptions, redemptions, and limits.
+    const detail = await request(app)
+      .get(`/api/v1/admin/tenants/${tenantId}`)
+      .set(auth(admin))
+      .expect(200);
+    expect(detail.body).toMatchObject({
+      id: tenantId,
+      slug: 'adm-user',
+      contactEmail: 'owner@adm-user.example.org',
+      status: 'active',
+      plan: 'annual',
+      pendingVerification: true,
+      discountCode: { code: 'STUDENT30', label: 'Student' },
+    });
+    expect(detail.body.limits.maxSeats).toBe(70);
+    expect(detail.body.subscriptions.length).toBeGreaterThanOrEqual(1);
+    expect(detail.body.redemptions.length).toBeGreaterThanOrEqual(1);
+
+    // POST /admin/tenants/:id/verify-discount clears pendingVerification.
+    const verified = await request(app)
+      .post(`/api/v1/admin/tenants/${tenantId}/verify-discount`)
+      .set(auth(admin))
+      .expect(200);
+    expect(verified.body).toEqual({ id: tenantId, pendingVerification: false });
+
+    // PATCH /admin/tenants/:id updates status, limits, and verificationNotes and logs audit.
+    const updated = await request(app)
+      .patch(`/api/v1/admin/tenants/${tenantId}`)
+      .set(auth(admin))
+      .send({
+        status: 'past_due',
+        limits: { maxParts: 1000000, maxMusicians: 1000000, maxSongs: 1000000, maxSeats: 95 },
+        verificationNotes: 'Student ID verified via email',
+      })
+      .expect(200);
+    expect(updated.body.status).toBe('past_due');
+    expect(updated.body.limits.maxSeats).toBe(95);
+    expect(updated.body.verificationNotes).toBe('Student ID verified via email');
+
+    const persisted = await Tenant.findById(tenantId).lean();
+    expect(persisted?.status).toBe('past_due');
+    expect(persisted?.limits.maxSeats).toBe(95);
+    expect(persisted?.verificationNotes).toBe('Student ID verified via email');
+    expect(persisted?.pendingVerification).toBe(false);
+
+    const audit = await AuditLog.findOne({ action: 'admin.tenant_updated', targetId: tenantId }).lean();
+    expect(audit).not.toBeNull();
+
+    // Platform admin cannot suspend their own signed-in workspace.
+    const adminTenant = await Tenant.findOne({ slug: 'adm-staff' }).lean();
+    await request(app)
+      .patch(`/api/v1/admin/tenants/${String(adminTenant!._id)}`)
+      .set(auth(admin))
+      .send({ status: 'suspended' })
+      .expect(400);
+  });
+});
