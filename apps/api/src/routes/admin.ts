@@ -11,7 +11,7 @@ import {
 import { getBaseConnection } from '../db/connection.js';
 import { platformModels } from '../models/platform.js';
 import { requireAuth, requirePlatformAdmin } from '../middleware/context.js';
-import { asyncRoute, notFound } from '../middleware/errors.js';
+import { asyncRoute, badRequest, notFound } from '../middleware/errors.js';
 import { recordAudit } from '../services/audit.js';
 
 /**
@@ -219,6 +219,9 @@ adminRouter.patch(
   asyncRoute(async (req: Request, res) => {
     if (!req.params.id || !Types.ObjectId.isValid(req.params.id)) throw notFound('Tenant not found');
     const input = adminTenantPatchSchema.parse(req.body);
+    if (input.status === 'suspended' && req.params.id === req.auth!.tenantId) {
+      throw badRequest('Cannot suspend the workspace you are currently signed into');
+    }
     const { Tenant } = platformModels(getBaseConnection());
     const updated = await Tenant.findByIdAndUpdate(
       req.params.id,
