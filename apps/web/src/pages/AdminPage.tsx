@@ -199,6 +199,7 @@ function TenantDetailPanel({
     queryFn: () => api<AdminTenantDetail>(`/admin/tenants/${tenantId}`),
   });
 
+  const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
   const [status, setStatus] = useState<TenantStatus>('trialing');
   const [plan, setPlan] = useState<PlanKey>('free');
   const [maxSeats, setMaxSeats] = useState('1');
@@ -211,7 +212,8 @@ function TenantDetailPanel({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!detail.data) return;
+    if (!detail.data || detail.data.id === loadedTenantId) return;
+    setLoadedTenantId(detail.data.id);
     setStatus(detail.data.status);
     setPlan(detail.data.plan);
     setMaxSeats(String(detail.data.limits.maxSeats));
@@ -222,7 +224,7 @@ function TenantDetailPanel({
     setPendingVerification(detail.data.pendingVerification);
     setVerificationNotes(detail.data.verificationNotes ?? '');
     setError(null);
-  }, [detail.data]);
+  }, [detail.data, loadedTenantId]);
 
   const verify = useMutation({
     mutationFn: () =>
@@ -231,6 +233,7 @@ function TenantDetailPanel({
       }),
     onSuccess: () => {
       setError(null);
+      setPendingVerification(false);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tenants'] });
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tenant', tenantId] });
       onSaved('Discount eligibility verified.');
