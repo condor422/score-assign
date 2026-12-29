@@ -241,8 +241,9 @@ function TenantDetailPanel({
   });
 
   const save = useMutation({
-    mutationFn: () =>
-      api<AdminTenantDetail>(`/admin/tenants/${tenantId}`, {
+    mutationFn: () => {
+      const initialPeriodEnd = toDateInput(detail.data?.currentPeriodEnd ?? null);
+      return api<AdminTenantDetail>(`/admin/tenants/${tenantId}`, {
         method: 'PATCH',
         body: {
           status,
@@ -253,11 +254,18 @@ function TenantDetailPanel({
             maxMusicians: Number(maxMusicians),
             maxSongs: Number(maxSongs),
           },
-          currentPeriodEnd: currentPeriodEnd ? new Date(`${currentPeriodEnd}T00:00:00Z`).toISOString() : null,
+          ...(currentPeriodEnd !== initialPeriodEnd
+            ? {
+                currentPeriodEnd: currentPeriodEnd
+                  ? new Date(`${currentPeriodEnd}T00:00:00Z`).toISOString()
+                  : null,
+              }
+            : {}),
           pendingVerification,
           verificationNotes: verificationNotes.trim() || null,
         },
-      }),
+      });
+    },
     onSuccess: (updated) => {
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tenants'] });
