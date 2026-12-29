@@ -824,7 +824,7 @@ export function AdminPage(): JSX.Element {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 pb-20">
       <div>
         <h1 className="text-2xl font-semibold text-maroon">Admin</h1>
         <p className="hint">Manage plans, review workspaces and maintain discount codes.</p>
