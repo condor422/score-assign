@@ -140,6 +140,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Board layout',
         body: [
           'The roster stays pinned on the left while you scroll through songs, showing how many parts each musician holds.',
+          'Click any musician in the roster to open a per-song grid of their parts, or press "Roster Grid" at the top of the roster for a summary matrix of every musician\u2019s parts across all songs.',
           'Songs are listed alphabetically in collapsible panels. Click a song header to open or close it, or use "Expand all" and "Collapse all" above the list.',
           'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways.',
         ],

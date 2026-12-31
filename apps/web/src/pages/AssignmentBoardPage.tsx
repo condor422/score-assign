@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -16,9 +16,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ChevronIcon } from '../components/Icons';
+import { MusicianAssignmentGrid } from '../components/MusicianAssignmentGrid';
+import { RosterGrid } from '../components/RosterGrid';
 import { ApiError, api } from '../lib/api';
 import { formatProgramDate, useCurrentProgram } from '../lib/program';
-import type { Board, BoardAssignment, BoardPart, Group, RunStats, RunWarning } from '../lib/types';
+import type { Board, BoardAssignment, BoardPart, Group, Musician, RunStats, RunWarning } from '../lib/types';
 
 const POOL_ID = 'pool';
 
@@ -66,6 +68,7 @@ function MusicianChip({
   locked,
   confirmation,
   count,
+  selected,
 }: {
   label: string;
   dragId: string;
@@ -74,6 +77,7 @@ function MusicianChip({
   confirmation?: BoardAssignment['confirmation'];
   /** Parts the musician holds, shown as a badge on roster chips. */
   count?: number;
+  selected?: boolean;
 }): JSX.Element {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: dragId, data });
 
@@ -84,8 +88,12 @@ function MusicianChip({
       {...listeners}
       className={clsx(
         'flex cursor-grab select-none items-center gap-2 rounded-md border px-2 py-1.5 text-sm',
-        isDragging ? 'opacity-30' : 'bg-white',
-        locked ? 'border-amber-400' : 'border-slate-300',
+        isDragging ? 'opacity-30' : selected ? 'bg-champagne/40' : 'bg-white',
+        selected
+          ? 'border-maroon ring-2 ring-maroon/30'
+          : locked
+            ? 'border-amber-400'
+            : 'border-slate-300',
       )}
     >
       <span className="flex-1 truncate">{label}</span>
@@ -179,7 +187,17 @@ function PartColumn({
 }
 
 /** The full roster: dragging from here always adds a part, never moves one. */
-function Pool({ board }: { board: Board }): JSX.Element {
+function Pool({
+  board,
+  selectedMusicianId,
+  onSelectMusician,
+  onOpenRosterGrid,
+}: {
+  board: Board;
+  selectedMusicianId: string | null;
+  onSelectMusician(musicianId: string): void;
+  onOpenRosterGrid(): void;
+}): JSX.Element {
   const { setNodeRef, isOver } = useDroppable({ id: POOL_ID });
   const idle = board.roster.filter((m) => m.assignedCount === 0).length;
 
@@ -191,20 +209,35 @@ function Pool({ board }: { board: Board }): JSX.Element {
         isOver ? 'border-ink bg-slate-50' : 'border-slate-200 bg-slate-100',
       )}
     >
-      <p className="text-sm font-semibold">Roster ({board.roster.length})</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Roster ({board.roster.length})</p>
+        <button
+          type="button"
+          className="btn-secondary px-2 py-0.5 text-xs"
+          onClick={onOpenRosterGrid}
+        >
+          Roster Grid
+        </button>
+      </div>
       <p className="hint mb-2">
-        Drag onto a part to add it. Drop a part here to remove it.
+        Click a musician to view their parts. Drag onto a part to add it. Drop a part here to remove it.
         {idle > 0 ? ` ${idle} without a part.` : ''}
       </p>
       <div className="space-y-2">
         {board.roster.map((musician) => (
-          <MusicianChip
+          <div
             key={musician.id}
-            dragId={`pool-${musician.id}`}
-            label={musician.name}
-            count={musician.assignedCount}
-            data={{ assignmentId: null, musicianId: musician.id, musicianName: musician.name }}
-          />
+            className="rounded-md"
+            onClick={() => onSelectMusician(musician.id)}
+          >
+            <MusicianChip
+              dragId={`pool-${musician.id}`}
+              label={musician.name}
+              count={musician.assignedCount}
+              selected={selectedMusicianId === musician.id}
+              data={{ assignmentId: null, musicianId: musician.id, musicianName: musician.name }}
+            />
+          </div>
         ))}
         {board.roster.length === 0 ? <p className="hint">No active musicians yet.</p> : null}
       </div>
@@ -306,6 +339,9 @@ function SongPanel({
 export function AssignmentBoardPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [dragging, setDragging] = useState<DragData | null>(null);
+  const [selectedMusicianId, setSelectedMusicianId] = useState<string | null>(null);
+  const [rosterGridOpen, setRosterGridOpen] = useState(false);
+  const draggedRef = useRef(false);
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const sensors = useSensors(
@@ -327,6 +363,40 @@ export function AssignmentBoardPage(): JSX.Element {
     queryFn: () => api<Board>(`/seasons/${seasonId}/board`),
     enabled: Boolean(seasonId),
   });
+
+  const musicians = useQuery({
+    queryKey: ['musicians', seasonId],
+    queryFn: () => api<Musician[]>(seasonId ? `/musicians?seasonId=${seasonId}` : '/musicians'),
+    enabled: Boolean(seasonId),
+  });
+
+  const selectedRosterMusician = useMemo(
+    () => board.data?.roster.find((m) => m.id === selectedMusicianId) ?? null,
+    [board.data, selectedMusicianId],
+  );
+  const selectedMusicianDetail = useMemo(
+    () => musicians.data?.find((m) => m.id === selectedMusicianId),
+    [musicians.data, selectedMusicianId],
+  );
+
+  const handleSelectMusician = useCallback((musicianId: string): void => {
+    if (draggedRef.current) return;
+    setRosterGridOpen(false);
+    setSelectedMusicianId((prev) => (prev === musicianId ? null : musicianId));
+  }, []);
+
+  const handleOpenRosterGrid = useCallback((): void => {
+    setSelectedMusicianId(null);
+    setRosterGridOpen(true);
+  }, []);
+
+  const handleCloseMusicianGrid = useCallback((): void => {
+    setSelectedMusicianId(null);
+  }, []);
+
+  const handleCloseRosterGrid = useCallback((): void => {
+    setRosterGridOpen(false);
+  }, []);
 
   const invalidate = (): void => {
     void queryClient.invalidateQueries({ queryKey: ['board', seasonId] });
@@ -446,11 +516,22 @@ export function AssignmentBoardPage(): JSX.Element {
   const allCollapsed = grouped.length > 0 && grouped.every(([songId]) => collapsedIds.has(songId));
 
   function handleDragStart(event: DragStartEvent): void {
+    draggedRef.current = true;
     setDragging((event.active.data.current as DragData | undefined) ?? null);
+  }
+
+  function handleDragCancel(): void {
+    setDragging(null);
+    setTimeout(() => {
+      draggedRef.current = false;
+    }, 0);
   }
 
   function handleDragEnd(event: DragEndEvent): void {
     setDragging(null);
+    setTimeout(() => {
+      draggedRef.current = false;
+    }, 0);
     const data = event.active.data.current as DragData | undefined;
     const target = event.over?.id ? String(event.over.id) : null;
     if (!data || !target) return;
@@ -568,10 +649,16 @@ export function AssignmentBoardPage(): JSX.Element {
           sensors={sensors}
           collisionDetection={boardCollisionDetection}
           onDragStart={handleDragStart}
+          onDragCancel={handleDragCancel}
           onDragEnd={handleDragEnd}
         >
           <div className="flex gap-4 pb-4">
-            <Pool board={board.data} />
+            <Pool
+              board={board.data}
+              selectedMusicianId={selectedMusicianId}
+              onSelectMusician={handleSelectMusician}
+              onOpenRosterGrid={handleOpenRosterGrid}
+            />
             <div className="min-w-0 flex-1 space-y-3">
               {grouped.length > 0 ? (
                 <div className="flex items-center justify-between gap-2">
@@ -626,6 +713,25 @@ export function AssignmentBoardPage(): JSX.Element {
             ) : null}
           </DragOverlay>
         </DndContext>
+      ) : null}
+
+      {board.data && selectedRosterMusician ? (
+        <MusicianAssignmentGrid
+          musicianId={selectedRosterMusician.id}
+          musicianName={selectedRosterMusician.name}
+          musician={selectedMusicianDetail}
+          instruments={board.data.instruments}
+          parts={board.data.parts}
+          onClose={handleCloseMusicianGrid}
+        />
+      ) : null}
+
+      {board.data && rosterGridOpen ? (
+        <RosterGrid
+          roster={board.data.roster}
+          parts={board.data.parts}
+          onClose={handleCloseRosterGrid}
+        />
       ) : null}
     </div>
   );
