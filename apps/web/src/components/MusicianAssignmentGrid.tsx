@@ -165,7 +165,7 @@ export function MusicianAssignmentGrid({
                       <th
                         key={song.songId}
                         scope="col"
-                        className="border border-slate-200 px-3 py-2 font-semibold text-charcoal"
+                        className="min-w-[9rem] border border-slate-200 px-3 py-2 font-semibold text-charcoal"
                       >
                         {song.songTitle}
                       </th>
