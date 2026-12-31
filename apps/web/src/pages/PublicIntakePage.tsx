@@ -234,15 +234,14 @@ export function PublicIntakePage(): JSX.Element {
       const hasAll = rankedIds.every((id) => typeof prev[id] === 'number');
       if (!hasAll) return evenSplit(rankedIds);
       const next: Record<string, number> = {};
-      let sum = 0;
+      let remaining = 100;
       for (let i = 0; i < rankedIds.length - 1; i += 1) {
         const id = rankedIds[i]!;
-        const val = Math.max(0, Math.min(100, Math.round(prev[id]!)));
+        const val = Math.max(0, Math.min(remaining, Math.round(prev[id]!)));
         next[id] = val;
-        sum += val;
+        remaining -= val;
       }
-      const lastId = rankedIds[rankedIds.length - 1]!;
-      next[lastId] = Math.max(0, 100 - sum);
+      next[rankedIds[rankedIds.length - 1]!] = remaining;
       return next;
     });
   }, [rankedKey]);
@@ -253,14 +252,25 @@ export function PublicIntakePage(): JSX.Element {
       const next = { ...prev };
       const editedId = rankedIds[index]!;
       next[editedId] = parsed;
-      const adjustIndex = index === rankedIds.length - 1 ? rankedIds.length - 2 : rankedIds.length - 1;
-      const adjustId = rankedIds[adjustIndex]!;
-      let othersSum = 0;
-      for (let i = 0; i < rankedIds.length; i += 1) {
-        if (i === adjustIndex) continue;
-        othersSum += next[rankedIds[i]!] ?? 0;
+      const adjustOrder: number[] = [];
+      for (let i = rankedIds.length - 1; i >= 0; i -= 1) {
+        if (i !== index) adjustOrder.push(i);
       }
-      next[adjustId] = Math.max(0, 100 - othersSum);
+      const total = rankedIds.reduce((sum, id) => sum + (next[id] ?? 0), 0);
+      let diff = total - 100;
+      if (diff > 0) {
+        for (const i of adjustOrder) {
+          if (diff <= 0) break;
+          const id = rankedIds[i]!;
+          const current = next[id] ?? 0;
+          const take = Math.min(current, diff);
+          next[id] = current - take;
+          diff -= take;
+        }
+      } else if (diff < 0 && adjustOrder.length > 0) {
+        const targetId = rankedIds[adjustOrder[0]!]!;
+        next[targetId] = (next[targetId] ?? 0) + -diff;
+      }
       return next;
     });
   };
