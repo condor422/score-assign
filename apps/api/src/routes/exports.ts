@@ -1,10 +1,11 @@
+import type { Readable } from 'node:stream';
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import { ZipArchive } from 'archiver';
 import { ordinalPartLabel } from '@score-assign/shared';
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound } from '../middleware/errors.js';
-import { objectStorage } from '../services/storage.js';
+import { objectStorage, type ObjectStorage } from '../services/storage.js';
 import type { TenantModels } from '../models/tenant.js';
 
 export const exportsRouter = Router();
@@ -37,6 +38,31 @@ function csvLine(cells: string[]): string {
 
 function safeFilePart(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'file';
+}
+
+function openReadable(storage: ObjectStorage, key: string): Promise<Readable | null> {
+  return new Promise((resolve) => {
+    const stream = storage.stream(key);
+    const onReadable = (): void => {
+      stream.off('error', onError);
+      stream.off('end', onEnd);
+      resolve(stream);
+    };
+    const onEnd = (): void => {
+      stream.off('error', onError);
+      stream.off('readable', onReadable);
+      resolve(stream);
+    };
+    const onError = (): void => {
+      stream.off('readable', onReadable);
+      stream.off('end', onEnd);
+      stream.destroy();
+      resolve(null);
+    };
+    stream.once('readable', onReadable);
+    stream.once('end', onEnd);
+    stream.once('error', onError);
+  });
 }
 
 async function loadPrintedPartRows(
@@ -138,7 +164,7 @@ exportsRouter.get(
     }
 
     const storage = objectStorage();
-    const loadedByFileId = new Map<string, { zipName: string; content: Buffer } | null>();
+    const includedByFileId = new Map<string, string | null>();
     const usedZipNames = new Set<string>(['manifest.csv']);
 
     const uniqueZipName = (songTitle: string, filename: string): string => {
@@ -156,8 +182,17 @@ exportsRouter.get(
       return next;
     };
 
-    // Read each distinct matching PDF once; missing/unreadable files are flagged in the manifest.
-    const zipEntries: { zipName: string; content: Buffer }[] = [];
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="printed-parts.zip"');
+
+    const archive = new ZipArchive({ zlib: { level: 6 } });
+    archive.on('error', (err: Error) => {
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy(err);
+    });
+    archive.pipe(res);
+
+    // Stream each distinct matching PDF once; missing/unreadable files are flagged in the manifest.
     const manifestLines = [
       csvLine([
         'Musician Name',
@@ -179,19 +214,26 @@ exportsRouter.get(
 
       for (const file of matches) {
         const fileId = String(file._id);
-        let entry = loadedByFileId.get(fileId);
-        if (entry === undefined) {
-          try {
-            const content = await storage.read(file.objectKey);
-            const zipName = uniqueZipName(row.songTitle, file.filename);
-            entry = { zipName, content };
-            zipEntries.push(entry);
-          } catch {
-            entry = null;
+        let zipName = includedByFileId.get(fileId);
+        if (zipName === undefined) {
+          const stream = await openReadable(storage, file.objectKey);
+          if (stream) {
+            zipName = uniqueZipName(row.songTitle, file.filename);
+            if (stream.readableEnded) {
+              archive.append(Buffer.alloc(0), { name: zipName });
+            } else {
+              await new Promise<void>((resolve, reject) => {
+                stream.once('end', resolve);
+                stream.once('error', reject);
+                archive.append(stream, { name: zipName });
+              });
+            }
+          } else {
+            zipName = null;
           }
-          loadedByFileId.set(fileId, entry);
+          includedByFileId.set(fileId, zipName);
         }
-        if (entry) includedNames.push(entry.zipName);
+        if (zipName) includedNames.push(zipName);
       }
 
       const missing = includedNames.length === 0;
@@ -208,20 +250,7 @@ exportsRouter.get(
       );
     }
 
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', 'attachment; filename="printed-parts.zip"');
-
-    const archive = new ZipArchive({ zlib: { level: 6 } });
-    archive.on('error', (err: Error) => {
-      if (!res.headersSent) res.status(500).end();
-      else res.destroy(err);
-    });
-    archive.pipe(res);
-
     archive.append(`${manifestLines.join('\r\n')}\r\n`, { name: 'manifest.csv' });
-    for (const entry of zipEntries) {
-      archive.append(entry.content, { name: entry.zipName });
-    }
     await archive.finalize();
   }),
 );
