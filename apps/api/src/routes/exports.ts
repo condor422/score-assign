@@ -1,11 +1,10 @@
-import type { Readable } from 'node:stream';
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import { ZipArchive } from 'archiver';
 import { ordinalPartLabel } from '@score-assign/shared';
 import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound } from '../middleware/errors.js';
-import { objectStorage, type ObjectStorage } from '../services/storage.js';
+import { objectStorage } from '../services/storage.js';
 import type { TenantModels } from '../models/tenant.js';
 
 export const exportsRouter = Router();
@@ -38,31 +37,6 @@ function csvLine(cells: string[]): string {
 
 function safeFilePart(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'file';
-}
-
-function openReadable(storage: ObjectStorage, key: string): Promise<Readable | null> {
-  return new Promise((resolve) => {
-    const stream = storage.stream(key);
-    const onReadable = (): void => {
-      stream.off('error', onError);
-      stream.off('end', onEnd);
-      resolve(stream);
-    };
-    const onEnd = (): void => {
-      stream.off('error', onError);
-      stream.off('readable', onReadable);
-      resolve(stream);
-    };
-    const onError = (): void => {
-      stream.off('readable', onReadable);
-      stream.off('end', onEnd);
-      stream.destroy();
-      resolve(null);
-    };
-    stream.once('readable', onReadable);
-    stream.once('end', onEnd);
-    stream.once('error', onError);
-  });
 }
 
 async function loadPrintedPartRows(
@@ -186,13 +160,21 @@ exportsRouter.get(
     res.setHeader('Content-Disposition', 'attachment; filename="printed-parts.zip"');
 
     const archive = new ZipArchive({ zlib: { level: 6 } });
+    let clientClosed = false;
+    res.once('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+        archive.abort();
+      }
+    });
     archive.on('error', (err: Error) => {
       if (!res.headersSent) res.status(500).end();
       else res.destroy(err);
     });
     archive.pipe(res);
 
-    // Stream each distinct matching PDF once; missing/unreadable files are flagged in the manifest.
+    // Read and append each distinct matching PDF one at a time so the full bundle is never buffered
+    // and any unreadable/missing file is flagged in the manifest instead of failing the ZIP.
     const manifestLines = [
       csvLine([
         'Musician Name',
@@ -206,6 +188,7 @@ exportsRouter.get(
     ];
 
     for (const row of rows) {
+      if (clientClosed) return;
       const key = row.librarySongId
         ? `${row.librarySongId}:${row.instrumentId}:${row.partNumber}`
         : null;
@@ -213,23 +196,17 @@ exportsRouter.get(
       const includedNames: string[] = [];
 
       for (const file of matches) {
+        if (clientClosed) return;
         const fileId = String(file._id);
         let zipName = includedByFileId.get(fileId);
         if (zipName === undefined) {
-          const stream = await openReadable(storage, file.objectKey);
-          if (stream) {
+          try {
+            const content = await storage.read(file.objectKey);
+            if (clientClosed) return;
             const entryName = uniqueZipName(row.songTitle, file.filename);
+            archive.append(content, { name: entryName });
             zipName = entryName;
-            if (stream.readableEnded) {
-              archive.append(Buffer.alloc(0), { name: entryName });
-            } else {
-              await new Promise<void>((resolve, reject) => {
-                stream.once('end', resolve);
-                stream.once('error', reject);
-                archive.append(stream, { name: entryName });
-              });
-            }
-          } else {
+          } catch {
             zipName = null;
           }
           includedByFileId.set(fileId, zipName);
@@ -251,6 +228,7 @@ exportsRouter.get(
       );
     }
 
+    if (clientClosed) return;
     archive.append(`${manifestLines.join('\r\n')}\r\n`, { name: 'manifest.csv' });
     await archive.finalize();
   }),
