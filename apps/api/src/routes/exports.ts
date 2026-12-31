@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { Types } from 'mongoose';
 import { ZipArchive } from 'archiver';
 import { ordinalPartLabel } from '@score-assign/shared';
@@ -37,6 +37,33 @@ function csvLine(cells: string[]): string {
 
 function safeFilePart(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'file';
+}
+
+/** Appends one buffer to the archive and waits until archiver finishes flushing that entry. */
+function appendEntry(archive: ZipArchive, res: Response, content: Buffer, name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = (): void => {
+      archive.off('entry', onEntry);
+      archive.off('error', onError);
+      res.off('close', onClose);
+    };
+    const onEntry = (): void => {
+      cleanup();
+      resolve();
+    };
+    const onClose = (): void => {
+      cleanup();
+      resolve();
+    };
+    const onError = (err: Error): void => {
+      cleanup();
+      reject(err);
+    };
+    archive.once('entry', onEntry);
+    archive.once('error', onError);
+    res.once('close', onClose);
+    archive.append(content, { name });
+  });
 }
 
 async function loadPrintedPartRows(
@@ -204,7 +231,7 @@ exportsRouter.get(
             const content = await storage.read(file.objectKey);
             if (clientClosed) return;
             const entryName = uniqueZipName(row.songTitle, file.filename);
-            archive.append(content, { name: entryName });
+            await appendEntry(archive, res, content, entryName);
             zipName = entryName;
           } catch {
             zipName = null;
