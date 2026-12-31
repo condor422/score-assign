@@ -106,8 +106,13 @@ export async function migrateIntakeForms(db: TenantModels): Promise<void> {
     const printed = fields.find((f) => f.role === 'printed_part');
     if (!printed && defaultPrintedPart) {
       const maxOrder = fields.reduce((max, f) => Math.max(max, f.order), 0);
+      const usedKeys = new Set(fields.map((f) => f.key));
+      let key = defaultPrintedPart.key;
+      for (let suffix = 2; usedKeys.has(key); suffix += 1) {
+        key = `${defaultPrintedPart.key}_${suffix}`;
+      }
       fields.push({
-        key: defaultPrintedPart.key,
+        key,
         label: defaultPrintedPart.label,
         helpText: defaultPrintedPart.helpText ?? null,
         type: defaultPrintedPart.type,
