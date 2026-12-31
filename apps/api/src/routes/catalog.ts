@@ -303,7 +303,7 @@ catalogRouter.post(
       const created = await db.Song.create({
         seasonId,
         title: library.title,
-        composer: library.composer,
+        composer: fromLibrary.composer !== undefined ? fromLibrary.composer : library.composer,
         arranger: library.arranger,
         notes: library.notes,
         order: fromLibrary.order ?? count,

@@ -109,6 +109,7 @@ export const songSchema = z.object({
 /** Adds a workspace library song to a program, copying its parts. */
 export const songFromLibrarySchema = z.object({
   librarySongId: z.string().min(1),
+  composer: z.string().max(200).nullable().optional(),
   order: z.number().int().min(0).optional(),
   groupIds: groupIdsSchema.optional(),
 });

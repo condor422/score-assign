@@ -108,18 +108,16 @@ export function ProgramPage(): JSX.Element {
     mutationFn: async () => {
       const groupIds = songGroupIds.filter((id) => program?.groupIds.includes(id));
       if (selectedLibrarySong) {
-        const created = await api<{ id: string }>(`/seasons/${seasonId}/songs`, {
-          method: 'POST',
-          body: { librarySongId: selectedLibrarySong.id, groupIds },
-        });
         const trimmedComposer = composer.trim();
-        if (trimmedComposer !== (selectedLibrarySong.composer ?? '')) {
-          await api(`/songs/${created.id}`, {
-            method: 'PATCH',
-            body: { composer: trimmedComposer || null },
-          });
-        }
-        return created;
+        const composerChanged = trimmedComposer !== (selectedLibrarySong.composer ?? '');
+        return api<{ id: string }>(`/seasons/${seasonId}/songs`, {
+          method: 'POST',
+          body: {
+            librarySongId: selectedLibrarySong.id,
+            groupIds,
+            ...(composerChanged ? { composer: trimmedComposer || null } : {}),
+          },
+        });
       }
       return api<{ id: string }>(`/seasons/${seasonId}/songs`, {
         method: 'POST',
