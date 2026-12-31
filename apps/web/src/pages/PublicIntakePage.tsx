@@ -16,14 +16,16 @@ function evenSplit(ids: string[]): Record<string, number> {
   return Object.fromEntries(ids.map((id, i) => [id, base + (i < remainder ? 1 : 0)]));
 }
 
-function collectRankedIds(raw: AnswerValue | undefined): string[] {
+function collectRankedIds(raw: AnswerValue | undefined, activeGroupIds?: string[]): string[] {
   if (Array.isArray(raw)) {
     return raw.filter((v): v is string => typeof v === 'string');
   }
   if (raw && typeof raw === 'object') {
+    const byGroup = raw as RankingsByGroup;
+    const lists = activeGroupIds ? activeGroupIds.map((id) => byGroup[id]) : Object.values(byGroup);
     const seen = new Set<string>();
     const merged: string[] = [];
-    for (const list of Object.values(raw as RankingsByGroup)) {
+    for (const list of lists) {
       if (!Array.isArray(list)) continue;
       for (const id of list) {
         if (!seen.has(id)) {
@@ -208,9 +210,20 @@ export function PublicIntakePage(): JSX.Element {
   }, [form.data]);
 
   const instrumentsKey = form.data?.form.fields.find((f) => f.role === 'instruments')?.key;
+  const groupsKey =
+    form.data && form.data.groups.length > 0
+      ? form.data.form.fields.find((f) => f.enabled !== false && f.role === 'groups')?.key
+      : undefined;
+  const activeGroupIds = useMemo(() => {
+    if (!groupsKey || !form.data) return undefined;
+    const chosenGroups = answers[groupsKey];
+    if (!Array.isArray(chosenGroups)) return [];
+    const valid = new Set(form.data.groups.map((g) => g.id));
+    return chosenGroups.filter((id): id is string => typeof id === 'string' && valid.has(id));
+  }, [answers, groupsKey, form.data]);
   const rankedIds = useMemo(
-    () => (instrumentsKey ? collectRankedIds(answers[instrumentsKey]) : []),
-    [answers, instrumentsKey],
+    () => (instrumentsKey ? collectRankedIds(answers[instrumentsKey], activeGroupIds) : []),
+    [answers, instrumentsKey, activeGroupIds],
   );
   const rankedKey = rankedIds.join(',');
 
