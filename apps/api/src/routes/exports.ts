@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
 import { ZipArchive } from 'archiver';
 import { ordinalPartLabel } from '@score-assign/shared';
-import { requireAuth, tenantContext } from '../middleware/context.js';
+import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound } from '../middleware/errors.js';
 import { objectStorage } from '../services/storage.js';
 import type { TenantModels } from '../models/tenant.js';
@@ -112,6 +112,7 @@ exportsRouter.get(
 
 exportsRouter.get(
   '/seasons/:seasonId/printed-parts.zip',
+  requireRole('director'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const seasonId = new Types.ObjectId(req.params.seasonId);
