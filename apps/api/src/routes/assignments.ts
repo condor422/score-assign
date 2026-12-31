@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import { Types } from 'mongoose';
+import { z } from 'zod';
 import {
   createAssignmentSchema,
   moveAssignmentSchema,
@@ -236,6 +237,7 @@ assignmentsRouter.patch(
       String(assignment.seasonId),
       input.musicianId,
       input.partId,
+      String(assignment.partId),
     );
 
     assignment.partId = part._id;
@@ -249,6 +251,32 @@ assignmentsRouter.patch(
     await assignment.save();
 
     res.json({ id: String(assignment._id), warnings });
+  }),
+);
+
+const bulkLockSchema = z.object({ locked: z.boolean() });
+
+assignmentsRouter.post(
+  '/seasons/:seasonId/songs/:songId/lock',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { locked } = bulkLockSchema.parse(req.body);
+    const seasonId = new Types.ObjectId(req.params.seasonId);
+    const songId = new Types.ObjectId(req.params.songId);
+    const song = await db.Song.findOne({ _id: songId, seasonId }).lean();
+    if (!song) throw notFound('Song not found');
+    const parts = await db.Part.find({ seasonId, songId }, { _id: 1 }).lean();
+    const partIds = parts.map((p) => p._id);
+    if (partIds.length === 0) {
+      res.json({ updated: 0, locked });
+      return;
+    }
+    const result = await db.Assignment.updateMany(
+      { seasonId, partId: { $in: partIds } },
+      { $set: { locked } },
+    );
+    res.json({ updated: result.modifiedCount, locked });
   }),
 );
 

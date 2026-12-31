@@ -659,8 +659,11 @@ catalogRouter.get(
         })),
         assignedCount: countByMusician.get(String(m._id)) ?? 0,
         willingToDouble: m.willingToDouble,
+        doublingSplit: m.doublingSplit ?? [],
         experienceLevel: m.experienceLevel,
         difficultyPreference: m.difficultyPreference,
+        notes: m.notes ?? null,
+        needsPrintedPart: m.needsPrintedPart ?? null,
         maxAssignments: m.maxAssignments,
         active: m.active,
         groupIds: (m.groupIds ?? []).map(String),
@@ -682,6 +685,9 @@ catalogRouter.post(
       ...input,
       ...musicianRankings(resolved, groupPreferences, input.instruments),
       phone: input.phone ?? null,
+      doublingSplit: input.doublingSplit ?? [],
+      notes: input.notes ?? null,
+      needsPrintedPart: input.needsPrintedPart ?? null,
       groupIds: resolved,
       sourceResponseIds: [],
     });
@@ -703,9 +709,20 @@ catalogRouter.put(
       groupPreferences ?? existing.groupPreferences ?? [],
       input.instruments.length > 0 || groupPreferences ? input.instruments : existing.instruments,
     );
+    const { doublingSplit, notes, needsPrintedPart, ...rest } = input;
     const updated = await db.Musician.findByIdAndUpdate(
       req.params.id,
-      { $set: { ...input, ...rankings, ...(input.phone !== undefined ? { phone: input.phone } : {}), groupIds: resolved } },
+      {
+        $set: {
+          ...rest,
+          ...rankings,
+          ...(rest.phone !== undefined ? { phone: rest.phone } : {}),
+          ...(doublingSplit !== undefined ? { doublingSplit } : {}),
+          ...(notes !== undefined ? { notes } : {}),
+          ...(needsPrintedPart !== undefined ? { needsPrintedPart } : {}),
+          groupIds: resolved,
+        },
+      },
       { new: true },
     );
     if (!updated) throw notFound('Musician not found');

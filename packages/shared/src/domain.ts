@@ -37,6 +37,7 @@ export type TenantStatus = z.infer<typeof tenantStatusSchema>;
 
 export const experienceLevels = [
   'intermediate',
+  'intermediate_advanced',
   'advanced',
   'collegiate',
   'graduate_professional',
@@ -47,9 +48,10 @@ export type ExperienceLevel = z.infer<typeof experienceLevelSchema>;
 /** Experience mapped to a numeric ladder so it can be compared to difficulty. */
 export const experienceRank: Record<ExperienceLevel, number> = {
   intermediate: 1,
-  advanced: 2,
-  collegiate: 3,
-  graduate_professional: 4,
+  intermediate_advanced: 2,
+  advanced: 3,
+  collegiate: 4,
+  graduate_professional: 5,
 };
 
 export const difficulties = ['easier', 'moderate', 'challenging'] as const;

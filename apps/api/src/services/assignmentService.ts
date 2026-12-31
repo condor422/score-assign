@@ -35,6 +35,14 @@ export async function loadEngineInputs(
         preferences: g.instruments.map((i) => ({ instrumentId: i.instrumentId, rank: i.rank })),
       })),
       willingToDouble: m.willingToDouble,
+      ...(m.doublingSplit && m.doublingSplit.length > 0
+        ? {
+            doublingSplit: m.doublingSplit.map((d) => ({
+              instrumentId: d.instrumentId,
+              percent: d.percent,
+            })),
+          }
+        : {}),
       experienceLevel: m.experienceLevel,
       difficultyPreference: m.difficultyPreference,
       ...(m.maxAssignments ? { maxAssignments: m.maxAssignments } : {}),
@@ -188,11 +196,15 @@ export async function warningsForMove(
   seasonId: string,
   musicianId: string,
   partId: string,
+  excludePartId?: string,
 ): Promise<AssignmentRunResult['warnings']> {
   const { musicians, parts, existing } = await loadEngineInputs(db, seasonId);
   const musician = musicians.find((m) => m.id === musicianId);
   const part = parts.find((p) => p.id === partId);
   if (!musician) throw notFound('Musician not found');
   if (!part) throw notFound('Part not found');
-  return validateManualMove(musician, part, existing);
+  const current = excludePartId
+    ? existing.filter((a) => !(a.musicianId === musicianId && a.partId === excludePartId))
+    : existing;
+  return validateManualMove(musician, part, current, parts);
 }

@@ -115,8 +115,9 @@ export function DashboardPage(): JSX.Element {
       <div className="card">
         <h2 className="text-sm font-semibold">How this works</h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-700">
-          <li>Publish your intake form and share the link with your players.</li>
           <li>Enter the songs and their parts (instrument plus 1st, 2nd, 3rd…).</li>
+          <li>Update the Intake Form for Your Specific Ensemble.</li>
+          <li>Publish your intake form and share the registration link with your players.</li>
           <li>
             Press <span className="font-medium">Assign parts</span> when registration closes — nothing is
             assigned until you ask for it.

@@ -15,10 +15,11 @@ import {
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ChevronIcon } from '../components/Icons';
 import { MusicianAssignmentGrid } from '../components/MusicianAssignmentGrid';
 import { RosterGrid } from '../components/RosterGrid';
-import { ApiError, api } from '../lib/api';
+import { ApiError, api, apiBlob } from '../lib/api';
 import { formatProgramDate, useCurrentProgram } from '../lib/program';
 import type { Board, BoardAssignment, BoardPart, Group, Musician, RunStats, RunWarning } from '../lib/types';
 
@@ -268,7 +269,9 @@ function SongPanel({
   parts,
   uncovered,
   expanded,
+  locking,
   onToggle,
+  onLockAll,
   onLock,
   onRemove,
 }: {
@@ -277,22 +280,27 @@ function SongPanel({
   parts: BoardPart[];
   uncovered: Board['roster'];
   expanded: boolean;
+  locking: boolean;
   onToggle(): void;
+  onLockAll(locked: boolean): void;
   onLock(assignment: BoardAssignment): void;
   onRemove(assignment: BoardAssignment): void;
 }): JSX.Element {
   const filledParts = parts.filter((p) => p.assignments.length >= p.minPlayers).length;
   const totalParts = parts.length;
+  const allAssignments = parts.flatMap((p) => p.assignments);
+  const hasAssignments = allAssignments.length > 0;
+  const allLocked = hasAssignments && allAssignments.every((a) => a.locked);
 
   return (
     <div className="card p-0">
-      <button
-        type="button"
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-champagne/20"
-        aria-expanded={expanded}
-        onClick={onToggle}
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-champagne/20">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
           <h2 className="font-semibold text-charcoal">{title}</h2>
           {groupNames.map((name) => (
             <span key={name} className="rounded-full bg-teal/10 px-2 py-0.5 text-xs font-medium text-teal">
@@ -319,9 +327,28 @@ function SongPanel({
               ✓ Everyone covered
             </span>
           )}
+        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {hasAssignments ? (
+            <button
+              type="button"
+              className="btn-secondary px-2 py-1 text-xs"
+              disabled={locking}
+              onClick={() => onLockAll(!allLocked)}
+            >
+              {allLocked ? 'Unlock all' : 'Lock all'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="p-1 text-slate-400 hover:text-slate-600"
+            aria-label={expanded ? `Collapse ${title}` : `Expand ${title}`}
+            onClick={onToggle}
+          >
+            <ChevronIcon className={clsx('h-4 w-4 transition', expanded && 'rotate-180')} />
+          </button>
         </div>
-        <ChevronIcon className={clsx('h-4 w-4 shrink-0 text-slate-400 transition', expanded && 'rotate-180')} />
-      </button>
+      </div>
 
       {expanded ? (
         <div className="border-t border-slate-200 p-4">
@@ -479,6 +506,55 @@ export function AssignmentBoardPage(): JSX.Element {
     onSuccess: invalidate,
   });
 
+  const [pendingUnlockSong, setPendingUnlockSong] = useState<{
+    songId: string;
+    title: string;
+  } | null>(null);
+
+  const lockSong = useMutation({
+    mutationFn: (input: { songId: string; locked: boolean }) =>
+      api<{ updated: number; locked: boolean }>(`/seasons/${seasonId}/songs/${input.songId}/lock`, {
+        method: 'POST',
+        body: { locked: input.locked },
+      }),
+    onSuccess: () => {
+      setPendingUnlockSong(null);
+      invalidate();
+    },
+    onError: (error) =>
+      setNotice({
+        tone: 'error',
+        text: error instanceof ApiError ? error.message : 'Could not update song locks',
+      }),
+  });
+
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'zip' | null>(null);
+
+  async function downloadPrintedParts(format: 'csv' | 'zip'): Promise<void> {
+    if (!seasonId) return;
+    setExportMenuOpen(false);
+    setExporting(format);
+    try {
+      const blob = await apiBlob(`/seasons/${seasonId}/printed-parts.${format}`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `printed-parts.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setNotice({
+        tone: 'error',
+        text: error instanceof ApiError ? error.message : 'Could not export printed parts',
+      });
+    } finally {
+      setExporting(null);
+    }
+  }
+
   const notify = useMutation({
     mutationFn: () => api<{ notified: number }>(`/seasons/${seasonId}/notify`, { method: 'POST' }),
     onSuccess: (result) =>
@@ -583,7 +659,7 @@ export function AssignmentBoardPage(): JSX.Element {
             </p>
           ) : null}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn-primary" type="button" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending ? 'Assigning…' : 'Assign parts now'}
           </button>
@@ -595,6 +671,37 @@ export function AssignmentBoardPage(): JSX.Element {
           >
             Email parts
           </button>
+          <div className="relative">
+            <button
+              className="btn-secondary"
+              type="button"
+              disabled={exporting !== null}
+              aria-expanded={exportMenuOpen}
+              onClick={() => setExportMenuOpen((open) => !open)}
+            >
+              {exporting ? `Exporting ${exporting.toUpperCase()}…` : 'Export Printed Parts List ▾'}
+            </button>
+            {exportMenuOpen ? (
+              <div className="absolute right-0 z-20 mt-1 w-56 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                <button
+                  type="button"
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-100"
+                  onClick={() => void downloadPrintedParts('csv')}
+                >
+                  Download CSV list
+                  <span className="block text-xs text-slate-500">Musician names and parts</span>
+                </button>
+                <button
+                  type="button"
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-100"
+                  onClick={() => void downloadPrintedParts('zip')}
+                >
+                  Download ZIP of PDFs
+                  <span className="block text-xs text-slate-500">Part PDFs plus manifest CSV</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -699,7 +806,16 @@ export function AssignmentBoardPage(): JSX.Element {
                   parts={parts}
                   uncovered={uncoveredMusicians(board.data!, songId, parts)}
                   expanded={!collapsedIds.has(songId)}
+                  locking={lockSong.isPending}
                   onToggle={() => toggleSong(songId)}
+                  onLockAll={(nextLocked) => {
+                    const hasLocked = parts.some((p) => p.assignments.some((a) => a.locked));
+                    if (!nextLocked && hasLocked) {
+                      setPendingUnlockSong({ songId, title: parts[0]!.songTitle });
+                      return;
+                    }
+                    lockSong.mutate({ songId, locked: nextLocked });
+                  }}
                   onLock={(assignment) =>
                     lock.mutate({ assignmentId: assignment.id, locked: !assignment.locked })
                   }
@@ -738,6 +854,18 @@ export function AssignmentBoardPage(): JSX.Element {
           parts={board.data.parts}
           onClose={handleCloseRosterGrid}
         />
+      ) : null}
+
+      {pendingUnlockSong ? (
+        <ConfirmDialog
+          title={`Unlock ${pendingUnlockSong.title}?`}
+          confirmLabel="Yes, Unlock"
+          busy={lockSong.isPending}
+          onConfirm={() => lockSong.mutate({ songId: pendingUnlockSong.songId, locked: false })}
+          onCancel={() => setPendingUnlockSong(null)}
+        >
+          These parts have been manually locked, are you sure you want to unlock?
+        </ConfirmDialog>
       ) : null}
     </div>
   );

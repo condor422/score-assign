@@ -18,9 +18,9 @@ function assertRolesUnique(fields: { role?: string | null; label: string; enable
     }
     seen.add(field.role);
   }
-  for (const required of ['name', 'email', 'instruments']) {
+  for (const required of ['name', 'email', 'instruments', 'printed_part']) {
     if (!seen.has(required)) {
-      throw badRequest(`The form needs a field marked as "${required}"`);
+      throw badRequest(`The form needs an enabled field marked as "${required}"`);
     }
   }
 }

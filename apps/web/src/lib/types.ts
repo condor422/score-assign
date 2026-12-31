@@ -212,8 +212,11 @@ export interface Musician {
   /** Parts held in the program passed as `seasonId`, or in all programs. */
   assignedCount: number;
   willingToDouble: boolean | null;
+  doublingSplit?: { instrumentId: string; percent: number }[];
   experienceLevel: string | null;
   difficultyPreference: string | null;
+  notes?: string | null;
+  needsPrintedPart?: boolean | null;
   maxAssignments: number | null;
   active: boolean;
   groupIds: string[];

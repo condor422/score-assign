@@ -1,7 +1,9 @@
 import {
   difficultySchema,
+  doublingSplitSchema,
   experienceLevelSchema,
   type Difficulty,
+  type DoublingSplitEntry,
   type ExperienceLevel,
   type FieldRole,
   type FormField,
@@ -19,9 +21,11 @@ export interface NormalizedIntake {
   /** Per-group rankings; present only when the form asked for groups. */
   groupPreferences?: { groupId: string; instruments: InstrumentPreference[] }[];
   willingToDouble: boolean | null;
+  doublingSplit?: DoublingSplitEntry[];
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
   notes: string | null;
+  needsPrintedPart: boolean | null;
   /** Present only when the form asks which groups the musician plays in. */
   groupIds?: string[];
 }
@@ -54,6 +58,7 @@ export function validateAndNormalize(
 ): NormalizedIntake {
   const fields = [...form.fields].sort((a, b) => a.order - b.order);
   const known = new Set(fields.map((f) => f.key));
+  known.add('doublingSplit');
   for (const key of Object.keys(answers)) {
     if (!known.has(key)) throw badRequest(`Unknown field "${key}"`);
   }
@@ -113,18 +118,54 @@ export function validateAndNormalize(
 
   const experienceRaw = asString(read('experience'));
   const difficultyRaw = asString(read('difficulty'));
+  const willingToDouble = ranked.length > 1 ? truthy(read('doubling')) : null;
+  const doublingSplit =
+    willingToDouble === true && ranked.length > 1
+      ? normalizeDoublingSplit(answers.doublingSplit, ranked)
+      : undefined;
 
   return {
     name,
     email,
     phone: asString(read('phone')),
     instruments: ranked,
-    willingToDouble: ranked.length > 1 ? truthy(read('doubling')) : null,
+    willingToDouble,
+    ...(doublingSplit ? { doublingSplit } : {}),
     experienceLevel: experienceLevelSchema.safeParse(experienceRaw).data ?? null,
     difficultyPreference: difficultySchema.safeParse(difficultyRaw).data ?? null,
     notes: asString(read('notes')),
+    needsPrintedPart: truthy(read('printed_part')),
     ...(groupIds ? { groupIds, groupPreferences: groupPreferences ?? [] } : {}),
   };
+}
+
+function normalizeDoublingSplit(
+  value: unknown,
+  ranked: InstrumentPreference[],
+): DoublingSplitEntry[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const parsed = doublingSplitSchema.safeParse(value);
+  if (!parsed.success) {
+    throw badRequest('Doubling split must list whole-number percentages between 0 and 100');
+  }
+  if (parsed.data.length === 0) return undefined;
+  const rankedIds = new Set(ranked.map((r) => r.instrumentId));
+  const seen = new Set<string>();
+  let total = 0;
+  for (const entry of parsed.data) {
+    if (!rankedIds.has(entry.instrumentId)) {
+      throw badRequest('Doubling split includes an instrument that was not ranked');
+    }
+    if (seen.has(entry.instrumentId)) {
+      throw badRequest('Doubling split lists the same instrument more than once');
+    }
+    seen.add(entry.instrumentId);
+    total += entry.percent;
+  }
+  if (total !== 100) {
+    throw badRequest('Doubling percentages must total 100%');
+  }
+  return parsed.data;
 }
 
 function isRankingByGroup(value: unknown): value is Record<string, unknown> {

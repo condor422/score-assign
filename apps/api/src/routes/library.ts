@@ -58,12 +58,18 @@ function toLibraryParts(parts: { instrumentId: string; partNumber: number; diffi
   });
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 libraryRouter.get(
   '/library/songs',
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const filter = search ? { title: { $regex: escapeRegExp(search), $options: 'i' } } : {};
     const [songs, usage] = await Promise.all([
-      db.LibrarySong.find({}).collation({ locale: 'en' }).sort({ title: 1 }).lean(),
+      db.LibrarySong.find(filter).collation({ locale: 'en', strength: 2 }).sort({ title: 1 }).lean(),
       db.Song.aggregate<{ _id: Types.ObjectId; count: number }>([
         { $match: { librarySongId: { $ne: null } } },
         { $group: { _id: '$librarySongId', count: { $sum: 1 } } },

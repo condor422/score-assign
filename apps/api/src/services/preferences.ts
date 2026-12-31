@@ -1,6 +1,10 @@
 import type { Types } from 'mongoose';
-import { mergeGroupRankings, type InstrumentPreference } from '@score-assign/shared';
-import type { GroupPreferenceDoc, TenantModels } from '../models/tenant.js';
+import {
+  defaultIntakeForm,
+  mergeGroupRankings,
+  type InstrumentPreference,
+} from '@score-assign/shared';
+import type { FormFieldDoc, GroupPreferenceDoc, TenantModels } from '../models/tenant.js';
 
 const ranked = (instruments: InstrumentPreference[]): InstrumentPreference[] =>
   [...instruments]
@@ -79,5 +83,71 @@ export async function migrateTenantData(db: TenantModels): Promise<void> {
       })),
     });
     await db.Song.updateOne({ _id: song._id, librarySongId: null }, { $set: { librarySongId: library._id } });
+  }
+
+  await migrateIntakeForms(db);
+}
+
+/**
+ * Ensures every intake form has the mandatory `printed_part` question, places
+ * `instruments` above `doubling`, and includes `intermediate_advanced` in the
+ * experience options. Idempotent and safe on every start.
+ */
+export async function migrateIntakeForms(db: TenantModels): Promise<void> {
+  const defaultPrintedPart = defaultIntakeForm().fields.find((f) => f.role === 'printed_part');
+  const forms = await db.IntakeForm.find({}).lean();
+  for (const form of forms) {
+    let changed = false;
+    const fields: FormFieldDoc[] = form.fields.map((f) => ({
+      ...f,
+      options: f.options.map((o) => ({ ...o })),
+    }));
+
+    const printed = fields.find((f) => f.role === 'printed_part');
+    if (!printed && defaultPrintedPart) {
+      const maxOrder = fields.reduce((max, f) => Math.max(max, f.order), 0);
+      fields.push({
+        key: defaultPrintedPart.key,
+        label: defaultPrintedPart.label,
+        helpText: defaultPrintedPart.helpText ?? null,
+        type: defaultPrintedPart.type,
+        role: 'printed_part',
+        required: defaultPrintedPart.required,
+        enabled: true,
+        options: defaultPrintedPart.options.map((o) => ({ ...o })),
+        order: maxOrder + 1,
+      });
+      changed = true;
+    } else if (printed && printed.enabled === false) {
+      printed.enabled = true;
+      changed = true;
+    }
+
+    const instrumentsField = fields.find((f) => f.role === 'instruments');
+    const doublingField = fields.find((f) => f.role === 'doubling');
+    if (instrumentsField && doublingField && instrumentsField.order > doublingField.order) {
+      const prevOrder = instrumentsField.order;
+      instrumentsField.order = doublingField.order;
+      doublingField.order = prevOrder;
+      changed = true;
+    }
+
+    const expField = fields.find((f) => f.role === 'experience');
+    if (
+      expField &&
+      expField.options.some((o) => o.value === 'intermediate') &&
+      !expField.options.some((o) => o.value === 'intermediate_advanced')
+    ) {
+      const idx = expField.options.findIndex((o) => o.value === 'intermediate');
+      expField.options.splice(idx + 1, 0, {
+        value: 'intermediate_advanced',
+        label: 'Intermediate to Advanced',
+      });
+      changed = true;
+    }
+
+    if (changed) {
+      await db.IntakeForm.updateOne({ _id: form._id }, { $set: { fields } });
+    }
   }
 }

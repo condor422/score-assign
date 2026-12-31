@@ -14,6 +14,7 @@ export interface GridCellAssignment {
 
 const experienceLabel: Record<string, string> = {
   intermediate: 'Intermediate',
+  intermediate_advanced: 'Intermediate to Advanced',
   advanced: 'Advanced',
   collegiate: 'Collegiate',
   graduate_professional: 'Graduate / professional',
