@@ -153,7 +153,11 @@ export function MusicianAssignmentGrid({
 
         <div className="p-5">
           {songs.length > 0 ? (
-            <div className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              aria-label={`${musicianName} assignments`}
+              className="overflow-x-auto rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+            >
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="bg-slate-50">

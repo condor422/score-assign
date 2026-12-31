@@ -56,7 +56,11 @@ export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Ele
           ) : songs.length === 0 ? (
             <p className="text-sm text-slate-500">No songs or parts in this program yet.</p>
           ) : (
-            <div className="overflow-auto rounded border border-slate-200">
+            <div
+              tabIndex={0}
+              aria-label="Roster assignments"
+              className="overflow-auto rounded border border-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+            >
               <table className="w-full border-separate border-spacing-0 text-left text-sm">
                 <thead>
                   <tr>
