@@ -160,13 +160,10 @@ function Field({
 
       {field.type === 'boolean' ? (
         <div className="space-y-1">
-          {(field.options.length > 0
-            ? field.options
-            : [
-                { value: 'yes', label: 'Yes' },
-                { value: 'no', label: 'No' },
-              ]
-          ).map((option) => {
+          {[
+            { value: 'yes', label: field.options[0]?.label || 'Yes' },
+            { value: 'no', label: field.options[1]?.label || 'No' },
+          ].map((option) => {
             const normalized =
               value === true ? 'yes' : value === false ? 'no' : typeof value === 'string' ? value : '';
             return (
