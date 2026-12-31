@@ -229,6 +229,12 @@ function Pool({
             key={musician.id}
             className="rounded-md"
             onClick={() => onSelectMusician(musician.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onSelectMusician(musician.id);
+              }
+            }}
           >
             <MusicianChip
               dragId={`pool-${musician.id}`}
