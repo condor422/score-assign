@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import {
   buildAssignmentMatrix,
   buildSongColumns,
@@ -6,6 +6,46 @@ import {
   type GridCellAssignment,
 } from '../lib/assignmentGrid';
 import type { BoardPart, Instrument, Musician } from '../lib/types';
+
+export function useDialogFocusTrap(
+  dialogRef: RefObject<HTMLDivElement>,
+  closeRef: RefObject<HTMLButtonElement>,
+  onClose: () => void,
+): void {
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [dialogRef, closeRef, onClose]);
+}
 
 export function AssignmentCell({ entries }: { entries: GridCellAssignment[] }): JSX.Element {
   if (entries.length === 0) {
@@ -68,13 +108,9 @@ export function MusicianAssignmentGrid({
   parts,
   onClose,
 }: MusicianAssignmentGridProps): JSX.Element {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(dialogRef, closeRef, onClose);
 
   const songs = useMemo(() => buildSongColumns(parts), [parts]);
   const bySong = useMemo(() => buildAssignmentMatrix(parts).get(musicianId), [parts, musicianId]);
@@ -90,6 +126,7 @@ export function MusicianAssignmentGrid({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="musician-grid-title"
@@ -104,6 +141,7 @@ export function MusicianAssignmentGrid({
             {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
           </div>
           <button
+            ref={closeRef}
             type="button"
             aria-label="Close"
             className="rounded px-2 py-0.5 text-sm text-slate-500 hover:bg-slate-100 hover:text-charcoal"

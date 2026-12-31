@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { buildAssignmentMatrix, buildSongColumns } from '../lib/assignmentGrid';
 import type { Board, BoardPart } from '../lib/types';
-import { AssignmentCell, GridLegend } from './MusicianAssignmentGrid';
+import { AssignmentCell, GridLegend, useDialogFocusTrap } from './MusicianAssignmentGrid';
 
 interface RosterGridProps {
   roster: Board['roster'];
@@ -10,13 +10,9 @@ interface RosterGridProps {
 }
 
 export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Element {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(dialogRef, closeRef, onClose);
 
   const songs = useMemo(() => buildSongColumns(parts), [parts]);
   const matrix = useMemo(() => buildAssignmentMatrix(parts), [parts]);
@@ -32,6 +28,7 @@ export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Ele
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="roster-grid-title"
@@ -43,6 +40,7 @@ export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Ele
             Roster Grid
           </h2>
           <button
+            ref={closeRef}
             type="button"
             aria-label="Close"
             className="rounded px-2 py-0.5 text-sm text-slate-500 hover:bg-slate-100 hover:text-charcoal"
