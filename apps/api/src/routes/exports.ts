@@ -218,14 +218,15 @@ exportsRouter.get(
         if (zipName === undefined) {
           const stream = await openReadable(storage, file.objectKey);
           if (stream) {
-            zipName = uniqueZipName(row.songTitle, file.filename);
+            const entryName = uniqueZipName(row.songTitle, file.filename);
+            zipName = entryName;
             if (stream.readableEnded) {
-              archive.append(Buffer.alloc(0), { name: zipName });
+              archive.append(Buffer.alloc(0), { name: entryName });
             } else {
               await new Promise<void>((resolve, reject) => {
                 stream.once('end', resolve);
                 stream.once('error', reject);
-                archive.append(stream, { name: zipName });
+                archive.append(stream, { name: entryName });
               });
             }
           } else {
