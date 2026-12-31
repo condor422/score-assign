@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
+import { useSession } from '../auth/SessionContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ChevronIcon } from '../components/Icons';
 import { MusicianAssignmentGrid } from '../components/MusicianAssignmentGrid';
@@ -397,6 +398,8 @@ export function AssignmentBoardPage(): JSX.Element {
     enabled: Boolean(seasonId),
   });
 
+  const { session } = useSession();
+  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
   const musicians = useQuery({
     queryKey: ['musicians', seasonId],
     queryFn: () => api<Musician[]>(seasonId ? `/musicians?seasonId=${seasonId}` : '/musicians'),
@@ -691,14 +694,16 @@ export function AssignmentBoardPage(): JSX.Element {
                   Download CSV list
                   <span className="block text-xs text-slate-500">Musician names and parts</span>
                 </button>
-                <button
-                  type="button"
-                  className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-100"
-                  onClick={() => void downloadPrintedParts('zip')}
-                >
-                  Download ZIP of PDFs
-                  <span className="block text-xs text-slate-500">Part PDFs plus manifest CSV</span>
-                </button>
+                {isDirector ? (
+                  <button
+                    type="button"
+                    className="block w-full px-3 py-2 text-left text-sm hover:bg-slate-100"
+                    onClick={() => void downloadPrintedParts('zip')}
+                  >
+                    Download ZIP of PDFs
+                    <span className="block text-xs text-slate-500">Part PDFs plus manifest CSV</span>
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </div>
