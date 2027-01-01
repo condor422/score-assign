@@ -1648,6 +1648,73 @@ describe('email verification', () => {
     expect(welcome?.subject).toBe('Welcome to Invite Co on ScoreAssign');
     expect(welcome?.text).toContain('https://invite-co.scoreassign.com');
   });
+
+  it('previews invites and requires existing password when an existing user accepts an invite', async () => {
+    const ownerA = await signup('invite-preview-a', 'Workspace A');
+    const ownerB = await signup('invite-preview-b', 'Workspace B');
+
+    // Invite a brand-new email to Workspace A
+    const inviteNew = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/tenant-admin/invites')
+        .set(auth(ownerA))
+        .send({ email: 'returning@example.org', role: 'assistant' })
+        .expect(201),
+    );
+    const tokenA = linkToken(inviteNew.emails.find((e) => e.to === 'returning@example.org')!.text, 'accept-invite');
+
+    const previewNew = await request(app)
+      .post('/api/v1/auth/invite-preview')
+      .send({ token: tokenA })
+      .expect(200);
+    expect(previewNew.body).toEqual({
+      email: 'returning@example.org',
+      tenantName: 'Workspace A',
+      role: 'assistant',
+      existingAccount: false,
+    });
+
+    await request(app)
+      .post('/api/v1/auth/accept-invite')
+      .send({ token: tokenA, name: 'Returning User', password: 'ExistingPassword123' })
+      .expect(201);
+
+    // Invite the now-existing email to Workspace B
+    const inviteExisting = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/tenant-admin/invites')
+        .set(auth(ownerB))
+        .send({ email: 'returning@example.org', role: 'librarian' })
+        .expect(201),
+    );
+    const tokenB = linkToken(inviteExisting.emails.find((e) => e.to === 'returning@example.org')!.text, 'accept-invite');
+
+    const previewExisting = await request(app)
+      .post('/api/v1/auth/invite-preview')
+      .send({ token: tokenB })
+      .expect(200);
+    expect(previewExisting.body).toEqual({
+      email: 'returning@example.org',
+      tenantName: 'Workspace B',
+      role: 'librarian',
+      existingAccount: true,
+    });
+
+    // Wrong password must be rejected with 401 and must NOT consume the invite
+    await request(app)
+      .post('/api/v1/auth/accept-invite')
+      .send({ token: tokenB, password: 'WrongPassword123' })
+      .expect(401);
+
+    // Correct existing password succeeds without needing name
+    const accepted = await request(app)
+      .post('/api/v1/auth/accept-invite')
+      .send({ token: tokenB, password: 'ExistingPassword123' })
+      .expect(201);
+    expect(accepted.body.user.email).toBe('returning@example.org');
+    expect(accepted.body.user.role).toBe('librarian');
+    expect(accepted.body.tenant.slug).toBe('invite-preview-b');
+  });
 });
 
 describe('password reset', () => {

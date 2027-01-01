@@ -26,7 +26,7 @@ interface SessionState {
   /** Confirms a pending signup with the emailed link token or the email plus code, then signs in. */
   verifyEmail(input: { token: string } | { email: string; code: string }): Promise<void>;
   /** Accepts an emailed team invitation and signs into the invited workspace. */
-  acceptInvite(input: { token: string; name: string; password: string }): Promise<void>;
+  acceptInvite(input: { token: string; name?: string; password: string }): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
 }
