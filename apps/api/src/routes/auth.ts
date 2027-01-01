@@ -47,9 +47,10 @@ const limiter = () =>
     legacyHeaders: false,
   });
 const authLimiter = limiter();
-// Separate budgets so verifying or resetting does not eat into sign-in attempts.
+// Separate budgets so verifying, resetting, or previewing an invite does not eat into sign-in/accept attempts.
 const verifyLimiter = limiter();
 const emailLimiter = limiter();
+const invitePreviewLimiter = limiter();
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
@@ -477,7 +478,7 @@ authRouter.get(
 
 authRouter.post(
   '/invite-preview',
-  authLimiter,
+  invitePreviewLimiter,
   asyncRoute(async (req: Request, res) => {
     const { token } = invitePreviewSchema.parse(req.body);
     const { Invite, PlatformUser, Tenant } = platformModels(getBaseConnection());
