@@ -453,7 +453,9 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
               </DndContext>
             </div>
           )}
-          {song.librarySongId && canViewFiles ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
+          {song.librarySongId && canViewFiles ? (
+            <SongFiles librarySongId={song.librarySongId} parts={parts} canEdit={canManageLibrary} />
+          ) : null}
           {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
           {isDirector || canManageLibrary ? (
             <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
