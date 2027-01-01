@@ -10,7 +10,7 @@ import {
 } from './domain.js';
 import { doublingSplitSchema, instrumentPreferenceSchema } from './intake.js';
 
-const passwordSchema = z
+export const passwordSchema = z
   .string()
   .min(12, 'use at least 12 characters')
   .max(200)
@@ -61,10 +61,14 @@ export const updateMemberRoleSchema = z.object({
   role: invitableRoleSchema,
 });
 
+export const invitePreviewSchema = z.object({
+  token: z.string().min(10),
+});
+
 export const acceptInviteSchema = z.object({
   token: z.string().min(10),
-  name: z.string().min(2).max(120),
-  password: passwordSchema,
+  name: z.string().trim().min(2).max(120).optional(),
+  password: z.string().min(1),
 });
 
 /** Profile edits are limited to display name; email cannot be changed. */

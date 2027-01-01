@@ -20,6 +20,7 @@ import { ConfirmRegistrationPage } from './pages/ConfirmRegistrationPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { AcceptInvitePage } from './pages/AcceptInvitePage';
 
 export function App(): JSX.Element {
   const { session, loading } = useSession();
@@ -53,6 +54,12 @@ export function App(): JSX.Element {
       <Route path="/reset-password" element={
           <>
             <ResetPasswordPage />
+            <HelpButton topic="sign-in" />
+          </>
+        } />
+      <Route path="/accept-invite" element={
+          <>
+            <AcceptInvitePage />
             <HelpButton topic="sign-in" />
           </>
         } />

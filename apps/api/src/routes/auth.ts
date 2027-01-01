@@ -6,7 +6,9 @@ import rateLimit from 'express-rate-limit';
 import {
   acceptInviteSchema,
   forgotPasswordSchema,
+  invitePreviewSchema,
   loginSchema,
+  passwordSchema,
   resendVerificationSchema,
   reservedSlugs,
   resetPasswordSchema,
@@ -45,9 +47,10 @@ const limiter = () =>
     legacyHeaders: false,
   });
 const authLimiter = limiter();
-// Separate budgets so verifying or resetting does not eat into sign-in attempts.
+// Separate budgets so verifying, resetting, or previewing an invite does not eat into sign-in/accept attempts.
 const verifyLimiter = limiter();
 const emailLimiter = limiter();
+const invitePreviewLimiter = limiter();
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
@@ -474,6 +477,38 @@ authRouter.get(
 );
 
 authRouter.post(
+  '/invite-preview',
+  invitePreviewLimiter,
+  asyncRoute(async (req: Request, res) => {
+    const { token } = invitePreviewSchema.parse(req.body);
+    const { Invite, PlatformUser, Tenant } = platformModels(getBaseConnection());
+
+    const invite = await Invite.findOne({
+      tokenHash: hashToken(token),
+      acceptedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    if (!invite) {
+      throw badRequest('This invitation is no longer valid');
+    }
+    const [tenant, existingUser] = await Promise.all([
+      Tenant.findById(invite.tenantId, { name: 1 }).lean(),
+      PlatformUser.exists({ email: invite.email }),
+    ]);
+    if (!tenant) {
+      throw badRequest('This workspace no longer exists');
+    }
+
+    res.json({
+      email: invite.email,
+      tenantName: tenant.name,
+      role: invite.role,
+      existingAccount: Boolean(existingUser),
+    });
+  }),
+);
+
+authRouter.post(
   '/accept-invite',
   authLimiter,
   asyncRoute(async (req: Request, res) => {
@@ -489,10 +524,28 @@ authRouter.post(
     if (!existingInvite) {
       throw badRequest('This invitation is no longer valid');
     }
-    const tenant = await Tenant.findById(existingInvite.tenantId);
+    const [tenant, existingUser] = await Promise.all([
+      Tenant.findById(existingInvite.tenantId),
+      PlatformUser.findOne({ email: existingInvite.email }),
+    ]);
     if (!tenant) throw badRequest('This workspace no longer exists');
 
-    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    let passwordHash: string | null = null;
+    let newUserName: string | null = null;
+    if (existingUser) {
+      const ok = await argon2.verify(existingUser.passwordHash, input.password);
+      if (!ok) {
+        throw unauthorized('Incorrect password for your existing account');
+      }
+    } else {
+      if (!input.name) {
+        throw badRequest('Name is required to create your account');
+      }
+      newUserName = input.name;
+      passwordSchema.parse(input.password);
+      passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    }
+
     const claimedAt = new Date();
     const invite = await Invite.findOneAndUpdate(
       { _id: existingInvite._id, acceptedAt: null, expiresAt: { $gt: claimedAt } },
@@ -505,8 +558,8 @@ authRouter.post(
 
     let user;
     try {
-      user = await PlatformUser.findOne({ email: invite.email });
-      if (user) {
+      if (existingUser) {
+        user = existingUser;
         if (!user.memberships.some((m) => String(m.tenantId) === String(tenant._id))) {
           user.memberships.push({ tenantId: tenant._id, role: invite.role });
           await user.save();
@@ -514,8 +567,8 @@ authRouter.post(
       } else {
         user = await PlatformUser.create({
           email: invite.email,
-          name: input.name,
-          passwordHash,
+          name: newUserName!,
+          passwordHash: passwordHash!,
           memberships: [{ tenantId: tenant._id, role: invite.role }],
           // The invite link reached this inbox, which proves the address.
           emailVerifiedAt: new Date(),
