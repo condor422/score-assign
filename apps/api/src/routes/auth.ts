@@ -480,33 +480,51 @@ authRouter.post(
     const input = acceptInviteSchema.parse(req.body);
     const { Invite, PlatformUser, Tenant } = platformModels(getBaseConnection());
 
-    const invite = await Invite.findOne({ tokenHash: hashToken(input.token) });
-    if (!invite || invite.acceptedAt || invite.expiresAt <= new Date()) {
+    const tokenHash = hashToken(input.token);
+    const existingInvite = await Invite.findOne({
+      tokenHash,
+      acceptedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    if (!existingInvite) {
       throw badRequest('This invitation is no longer valid');
     }
-    const tenant = await Tenant.findById(invite.tenantId);
+    const tenant = await Tenant.findById(existingInvite.tenantId);
     if (!tenant) throw badRequest('This workspace no longer exists');
 
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
-    let user = await PlatformUser.findOne({ email: invite.email });
-    if (user) {
-      if (!user.memberships.some((m) => String(m.tenantId) === String(tenant._id))) {
-        user.memberships.push({ tenantId: tenant._id, role: invite.role });
-        await user.save();
-      }
-    } else {
-      user = await PlatformUser.create({
-        email: invite.email,
-        name: input.name,
-        passwordHash,
-        memberships: [{ tenantId: tenant._id, role: invite.role }],
-        // The invite link reached this inbox, which proves the address.
-        emailVerifiedAt: new Date(),
-      });
+    const claimedAt = new Date();
+    const invite = await Invite.findOneAndUpdate(
+      { _id: existingInvite._id, acceptedAt: null, expiresAt: { $gt: claimedAt } },
+      { $set: { acceptedAt: claimedAt } },
+      { new: true },
+    );
+    if (!invite) {
+      throw badRequest('This invitation is no longer valid');
     }
 
-    invite.acceptedAt = new Date();
-    await invite.save();
+    let user;
+    try {
+      user = await PlatformUser.findOne({ email: invite.email });
+      if (user) {
+        if (!user.memberships.some((m) => String(m.tenantId) === String(tenant._id))) {
+          user.memberships.push({ tenantId: tenant._id, role: invite.role });
+          await user.save();
+        }
+      } else {
+        user = await PlatformUser.create({
+          email: invite.email,
+          name: input.name,
+          passwordHash,
+          memberships: [{ tenantId: tenant._id, role: invite.role }],
+          // The invite link reached this inbox, which proves the address.
+          emailVerifiedAt: new Date(),
+        });
+      }
+    } catch (error) {
+      await Invite.updateOne({ _id: invite._id, acceptedAt: claimedAt }, { $set: { acceptedAt: null } });
+      throw error;
+    }
 
     await sendQuietly(
       welcomeEmail({ to: user.email, name: user.name, tenantName: tenant.name, tenantSlug: tenant.slug }),

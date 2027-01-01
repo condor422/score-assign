@@ -10,7 +10,7 @@ import {
   ordinalPartLabel,
   songFileTagSchema,
 } from '@score-assign/shared';
-import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
+import { requireAnyRole, requireAuth, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, conflict, notFound } from '../middleware/errors.js';
 import type { LibrarySongDoc, TenantModels } from '../models/tenant.js';
 import { objectStorage } from '../services/storage.js';
@@ -80,9 +80,12 @@ libraryRouter.get(
   }),
 );
 
+const requireLibraryWrite = requireAnyRole('owner', 'admin', 'librarian');
+const requireLibraryFileRead = requireAnyRole('owner', 'admin', 'director', 'assistant', 'librarian');
+
 libraryRouter.post(
   '/library/songs',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = librarySongSchema.parse(req.body);
@@ -111,7 +114,7 @@ libraryRouter.get(
 /** Edits the library entry only; songs already in programs keep their copies. */
 libraryRouter.patch(
   '/library/songs/:id',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = librarySongUpdateSchema.parse(req.body);
@@ -133,7 +136,7 @@ libraryRouter.patch(
 /** Saves a program copy's current parts back to the library song it came from. */
 libraryRouter.put(
   '/library/songs/:id/parts',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { fromSongId } = libraryPartsFromSongSchema.parse(req.body);
@@ -160,7 +163,7 @@ libraryRouter.put(
 
 libraryRouter.delete(
   '/library/songs/:id',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const song = await db.LibrarySong.findById(req.params.id);
@@ -191,7 +194,7 @@ function serializeFile(file: { _id: Types.ObjectId; instrumentId: Types.ObjectId
 
 libraryRouter.get(
   '/library/songs/:id/files',
-  requireRole('director'),
+  requireLibraryFileRead,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const files = await db.SongFile.find({ librarySongId: req.params.id })
@@ -228,7 +231,7 @@ async function assertPartTag(db: TenantModels, song: LibrarySongDoc, instrumentI
 /** Streams one multipart PDF to storage; tags come from the query string. */
 libraryRouter.post(
   '/library/songs/:id/files',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const tag = songFileTagSchema.parse(req.query);
@@ -334,7 +337,7 @@ function receivePdf(
 
 libraryRouter.get(
   '/library/songs/:id/files/:fileId/download',
-  requireRole('director'),
+  requireLibraryFileRead,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const file = await db.SongFile.findOne({ _id: req.params.fileId, librarySongId: req.params.id }).lean();
@@ -349,7 +352,7 @@ libraryRouter.get(
 
 libraryRouter.delete(
   '/library/songs/:id/files/:fileId',
-  requireRole('director'),
+  requireLibraryWrite,
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const file = await db.SongFile.findOneAndDelete({ _id: req.params.fileId, librarySongId: req.params.id });

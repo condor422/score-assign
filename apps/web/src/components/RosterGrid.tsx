@@ -1,15 +1,25 @@
 import { useMemo, useRef } from 'react';
-import { buildAssignmentMatrix, buildSongColumns } from '../lib/assignmentGrid';
-import type { Board, BoardPart } from '../lib/types';
+import { buildAssignmentMatrix, buildInstrumentTotals, buildSongColumns } from '../lib/assignmentGrid';
+import type { Board, BoardPart, Instrument, Musician } from '../lib/types';
 import { AssignmentCell, GridLegend, useDialogFocusTrap } from './MusicianAssignmentGrid';
 
 interface RosterGridProps {
   roster: Board['roster'];
+  musicians: Musician[];
+  instruments: Instrument[];
+  programGroupIds: string[];
   parts: BoardPart[];
   onClose(): void;
 }
 
-export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Element {
+export function RosterGrid({
+  roster,
+  musicians,
+  instruments,
+  programGroupIds,
+  parts,
+  onClose,
+}: RosterGridProps): JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useDialogFocusTrap(dialogRef, closeRef, onClose);
@@ -19,6 +29,10 @@ export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Ele
   const sortedRoster = useMemo(
     () => [...roster].sort((a, b) => a.name.localeCompare(b.name)),
     [roster],
+  );
+  const instrumentTotals = useMemo(
+    () => buildInstrumentTotals(roster, musicians, instruments, programGroupIds),
+    [roster, musicians, instruments, programGroupIds],
   );
 
   return (
@@ -107,6 +121,31 @@ export function RosterGrid({ roster, parts, onClose }: RosterGridProps): JSX.Ele
               </table>
             </div>
           )}
+          {instrumentTotals.length > 0 ? (
+            <div
+              aria-label="Available players by instrument"
+              className="mt-4 rounded border border-slate-200 bg-slate-50 px-3 py-2.5"
+            >
+              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Available by instrument
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {instrumentTotals.map((item) => (
+                  <span
+                    key={item.instrumentId}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${
+                      item.count === 0
+                        ? 'border-slate-200 bg-white text-slate-400'
+                        : 'border-slate-300 bg-white text-charcoal'
+                    }`}
+                  >
+                    <span>{item.instrumentName}</span>
+                    <span className="font-semibold tabular-nums">{item.count}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <GridLegend />
         </div>
       </div>

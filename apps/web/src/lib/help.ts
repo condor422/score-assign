@@ -1,9 +1,11 @@
 export type HelpTopic =
   | 'overview'
   | 'program'
+  | 'library'
   | 'musicians'
   | 'assignments'
   | 'form'
+  | 'team'
   | 'billing'
   | 'profile'
   | 'sign-in'
@@ -30,7 +32,10 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
     sections: [
       {
         heading: 'Plan usage',
-        body: ['Shows how many songs, parts and musicians you are using against your plan limits.'],
+        body: [
+          'Shows how many songs, parts and musicians you are using against your plan limits.',
+          'Seat limits count workspace members who are also registered as musicians; staff-only accounts do not consume seats.',
+        ],
       },
       {
         heading: 'Intake form',
@@ -91,8 +96,28 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Song cards',
         body: [
           'Click a song card to open its part list. Drag a row by its handle to change the order; the new order saves straight away.',
-          'Use the pencil to edit a part in its row, or the trash can to delete it. Deleting a part also removes anyone assigned to it.',
+          'Use the pencil to edit a part in its row, the trash can to delete it, or the "Go to Assignments" icon in the Actions column to jump straight to that part on the Assignments board. Deleting a part also removes anyone assigned to it.',
           'Players shows how many people the part needs, with the assigned names underneath.',
+        ],
+      },
+    ],
+  },
+  library: {
+    title: 'Music Library',
+    summary: 'Master catalog of songs, saved part templates, and part PDFs shared across every program.',
+    sections: [
+      {
+        heading: 'Managing songs',
+        body: [
+          'Owners, Admins, and Librarians can add new library songs, edit titles, composers, arrangers, and notes, and delete unused songs. Other signed-in roles can browse the catalog read-only.',
+          'A song cannot be deleted from the library while it is still used in a program. Remove it from each program first, then delete the library entry.',
+        ],
+      },
+      {
+        heading: 'Saved parts and PDFs',
+        body: [
+          'Expand a song card to add or remove saved parts. Whenever someone adds that song to a program from the library, those saved parts are copied into the program automatically.',
+          'Upload part PDFs tagged with an instrument and part number under "Part PDFs". PDFs are stored on the library song so every program using it shares the same files and attaches them when emailing parts.',
         ],
       },
     ],
@@ -144,9 +169,9 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Board layout',
         body: [
           'The roster stays pinned on the left while you scroll through songs, showing how many parts each musician holds.',
-          'Click any musician in the roster to open a per-song grid of their parts, or press "Roster Grid" at the top of the roster for a summary matrix of every musician\u2019s parts across all songs.',
+          'Click any musician in the roster to open a per-song grid of their parts, or press "Roster Grid" at the top of the roster for a summary matrix of every musician\u2019s parts across all songs. Below the Roster Grid table, "Available by instrument" shows how many active roster musicians will play each workspace instrument regardless of priority rank (scoped to the current program\u2019s groups when groups are configured, including instruments with 0 players).',
           'Songs are listed alphabetically in collapsible panels. Click a song header to open or close it, or use "Expand all" and "Collapse all" above the list.',
-          'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways.',
+          'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways. Click the "Go to Parts List" icon on any part card to open that song and highlight the matching part row on the Program page.',
         ],
       },
       {
@@ -199,6 +224,43 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       },
     ],
   },
+  team: {
+    title: 'Team',
+    summary: 'Invite staff, assign roles, and manage access to your workspace.',
+    sections: [
+      {
+        heading: 'Roles and permissions',
+        body: [
+          'Owner has full access and is the only role that can manage billing and plans, or grant and revoke Admin access.',
+          'Admin can manage workspace settings, team members, programs, musicians, assignments, and the music library, but cannot access billing or modify the Owner or other Admins.',
+          'Director and Assistant manage musicians, programs, seasons, intake forms, exports, and assignments, without access to team management or billing.',
+          'Librarian manages the music library and part PDFs only, with no access to assignments, team management, or billing.',
+          'Viewer has read-only access.',
+        ],
+      },
+      {
+        heading: 'Inviting members',
+        body: [
+          'Owners and Admins can send invitations by entering an email address and choosing a role (Admin, Director, Assistant, Librarian, or Viewer).',
+          'The Owner role cannot be invited or granted.',
+        ],
+      },
+      {
+        heading: 'Managing members and invites',
+        body: [
+          'Change a member\u2019s role using the dropdown next to their name, remove a member from the workspace, or revoke a pending invitation before it is accepted.',
+          'Nobody can change or remove the workspace Owner, and Admins cannot change or remove other Admins.',
+        ],
+      },
+      {
+        heading: 'Seat limits',
+        body: [
+          'A membership only counts against your plan\u2019s seat limit when that person is also registered as a musician in the workspace.',
+          'Staff-only accounts (such as an Assistant, Librarian, or Admin who is not a musician) do not consume seats.',
+        ],
+      },
+    ],
+  },
   billing: {
     title: 'Plan',
     summary: 'Your plan sets how many songs, parts and musicians your workspace can have.',
@@ -243,7 +305,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
   },
   'sign-in': {
     title: 'Signing in',
-    summary: 'Directors and admins sign in here. Musicians use the link in their email instead.',
+    summary: 'Directors, admins, assistants, and librarians sign in here. Musicians use the link in their email instead.',
     sections: [
       {
         heading: 'Your workspace address',

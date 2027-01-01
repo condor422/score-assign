@@ -1322,11 +1322,26 @@ describe('song library', () => {
     // The library song cannot go while a program still uses it.
     await api('delete', `/library/songs/${librarySongId}`).expect(409);
 
-    // Part PDFs are for directors only.
+    // Part PDFs are not accessible to viewers.
     const remaining = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string }[];
     const { signAccessToken, verifyAccessToken } = await import('../src/services/tokens.js');
-    const { sub, email, tenantId, tenantSlug, isPlatformAdmin } = verifyAccessToken(session.accessToken);
-    const viewerToken = signAccessToken({ sub, email, tenantId, tenantSlug, isPlatformAdmin, role: 'viewer' });
+    const { tenantId, tenantSlug } = verifyAccessToken(session.accessToken);
+    const { PlatformUser } = await platform();
+    const viewerUser = await PlatformUser.create({
+      email: 'viewer@library-pdf.example.org',
+      name: 'Val Viewer',
+      passwordHash: 'not-used',
+      memberships: [{ tenantId, role: 'viewer' }],
+      emailVerifiedAt: new Date(),
+    });
+    const viewerToken = signAccessToken({
+      sub: String(viewerUser._id),
+      email: viewerUser.email,
+      tenantId,
+      tenantSlug,
+      isPlatformAdmin: false,
+      role: 'viewer',
+    });
     const viewer = { accessToken: viewerToken, slug: 'library-pdf' };
     await request(app).get(`/api/v1/library/songs/${librarySongId}/files`).set(auth(viewer)).expect(403);
     await request(app)
@@ -2721,5 +2736,330 @@ describe('workstreams A–E API endpoints', () => {
     expect(finalParts1.get(partA1.body.id)?.assignments).toHaveLength(0);
     expect(finalParts1.get(partB1.body.id)?.assignments).toHaveLength(1);
     expect(board2Final.body.parts[0].assignments).toHaveLength(1);
+  });
+});
+
+describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
+  async function inviteAndAccept(
+    inviter: Session,
+    email: string,
+    role: string,
+    name: string,
+  ): Promise<{ session: Session; userId: string }> {
+    const invited = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/tenant-admin/invites')
+        .set(auth(inviter))
+        .send({ email, role })
+        .expect(201),
+    );
+    const mail = invited.emails.find((e) => e.to === email);
+    expect(mail).toBeDefined();
+    const token = linkToken(mail!.text, 'accept-invite');
+    const accepted = await request(app)
+      .post('/api/v1/auth/accept-invite')
+      .send({ token, name, password: 'SuperSecret123' })
+      .expect(201);
+    expect(accepted.body.user.role).toBe(role);
+    return {
+      session: { accessToken: accepted.body.accessToken, slug: inviter.slug },
+      userId: accepted.body.user.id,
+    };
+  }
+
+  it('enforces scoped permissions for director, assistant, librarian, admin, and owner', async () => {
+    const owner = await signup('roles-co', 'Roles Co');
+    const [seasons, instruments] = await Promise.all([
+      request(app).get('/api/v1/seasons').set(auth(owner)).expect(200),
+      request(app).get('/api/v1/instruments').set(auth(owner)).expect(200),
+    ]);
+    const seasonId = seasons.body[0].id as string;
+    const fluteId = instruments.body[0].id as string;
+
+    const { session: admin } = await inviteAndAccept(owner, 'admin@roles-co.example.org', 'admin', 'Alex Admin');
+    const { session: director } = await inviteAndAccept(owner, 'director@roles-co.example.org', 'director', 'Dana Director');
+    const { session: assistant } = await inviteAndAccept(owner, 'assistant@roles-co.example.org', 'assistant', 'Sam Assistant');
+    const { session: librarian } = await inviteAndAccept(owner, 'librarian@roles-co.example.org', 'librarian', 'Lee Librarian');
+
+    // Director cannot invite or access tenant-admin/team endpoints.
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(director))
+      .send({ email: 'nope@roles-co.example.org', role: 'viewer' })
+      .expect(403);
+    await request(app)
+      .post('/api/v1/team/invites')
+      .set(auth(director))
+      .send({ email: 'nope@roles-co.example.org', role: 'viewer' })
+      .expect(403);
+    await request(app).get('/api/v1/tenant-admin/members').set(auth(director)).expect(403);
+    await request(app).get('/api/v1/team').set(auth(director)).expect(403);
+
+    // Owner cannot be invited.
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'second-owner@roles-co.example.org', role: 'owner' })
+      .expect(400);
+
+    // Librarian can CRUD library songs, but gets 403 on assignments, catalog mutations, team, and billing.
+    const createdLib = await request(app)
+      .post('/api/v1/library/songs')
+      .set(auth(librarian))
+      .send({ title: 'Librarian Piece', composer: 'Bach', parts: [] })
+      .expect(201);
+    await request(app)
+      .patch(`/api/v1/library/songs/${createdLib.body.id}`)
+      .set(auth(librarian))
+      .send({ composer: 'J.S. Bach' })
+      .expect(200);
+    await request(app)
+      .delete(`/api/v1/library/songs/${createdLib.body.id}`)
+      .set(auth(librarian))
+      .expect(204);
+
+    await request(app).post(`/api/v1/seasons/${seasonId}/runs`).set(auth(librarian)).send({}).expect(403);
+    await request(app).post('/api/v1/seasons').set(auth(librarian)).send({ name: 'Blocked' }).expect(403);
+    await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(librarian))
+      .send({ name: 'Blocked Player', email: 'blocked@roles-co.example.org' })
+      .expect(403);
+    await request(app).get('/api/v1/tenant-admin/members').set(auth(librarian)).expect(403);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(librarian))
+      .send({ planKey: 'monthly' })
+      .expect(403);
+
+    // Assistant can manage musicians and seasons, but gets 403 on library mutations, team, and billing.
+    await request(app)
+      .post('/api/v1/seasons')
+      .set(auth(assistant))
+      .send({ name: 'Assistant Season' })
+      .expect(201);
+    await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(assistant))
+      .send({
+        name: 'Assisted Player',
+        email: 'assisted@roles-co.example.org',
+        instruments: [{ instrumentId: fluteId, rank: 1 }],
+      })
+      .expect(201);
+    await request(app)
+      .post('/api/v1/library/songs')
+      .set(auth(assistant))
+      .send({ title: 'Blocked Lib', parts: [] })
+      .expect(403);
+    await request(app).get('/api/v1/tenant-admin/members').set(auth(assistant)).expect(403);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(assistant))
+      .send({ planKey: 'monthly' })
+      .expect(403);
+
+    // Billing checkout is owner-only (admin and director also get 403).
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(admin))
+      .send({ planKey: 'monthly' })
+      .expect(403);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(director))
+      .send({ planKey: 'monthly' })
+      .expect(403);
+    await request(app)
+      .post('/api/v1/billing/checkout')
+      .set(auth(owner))
+      .send({ planKey: 'monthly' })
+      .expect(201);
+  });
+
+  it('enforces role-change, member-removal, and invite-revocation rules', async () => {
+    const owner = await signup('manage-co', 'Manage Co');
+    const meOwner = await request(app).get('/api/v1/auth/me').set(auth(owner)).expect(200);
+    const ownerId = meOwner.body.user.id as string;
+
+    const { session: admin1, userId: admin1Id } = await inviteAndAccept(
+      owner,
+      'admin1@manage-co.example.org',
+      'admin',
+      'Admin One',
+    );
+    const { userId: admin2Id } = await inviteAndAccept(
+      owner,
+      'admin2@manage-co.example.org',
+      'admin',
+      'Admin Two',
+    );
+    const { session: staffSession, userId: staffId } = await inviteAndAccept(
+      admin1,
+      'staff@manage-co.example.org',
+      'director',
+      'Staff User',
+    );
+
+    // Nobody can set role to owner (400) or modify/remove the owner (403).
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(owner))
+      .send({ role: 'owner' })
+      .expect(400);
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${ownerId}`)
+      .set(auth(owner))
+      .send({ role: 'admin' })
+      .expect(403);
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${ownerId}`)
+      .set(auth(admin1))
+      .send({ role: 'director' })
+      .expect(403);
+    await request(app)
+      .delete(`/api/v1/tenant-admin/members/${ownerId}`)
+      .set(auth(owner))
+      .expect(403);
+
+    // Admin can change a non-admin member's role to assistant/librarian, but cannot grant/revoke admin or remove another admin.
+    const updated = await request(app)
+      .patch(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(admin1))
+      .send({ role: 'assistant' })
+      .expect(200);
+    expect(updated.body.role).toBe('assistant');
+
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(admin1))
+      .send({ role: 'admin' })
+      .expect(403);
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${admin2Id}`)
+      .set(auth(admin1))
+      .send({ role: 'director' })
+      .expect(403);
+    await request(app)
+      .delete(`/api/v1/tenant-admin/members/${admin2Id}`)
+      .set(auth(admin1))
+      .expect(403);
+
+    // Owner CAN grant/revoke admin and remove an admin.
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(owner))
+      .send({ role: 'admin' })
+      .expect(200);
+    await request(app)
+      .patch(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(owner))
+      .send({ role: 'librarian' })
+      .expect(200);
+    // Demotion takes effect immediately on the member's existing access token.
+    await request(app).get('/api/v1/tenant-admin/members').set(auth(staffSession)).expect(403);
+    await request(app)
+      .delete(`/api/v1/tenant-admin/members/${admin2Id}`)
+      .set(auth(owner))
+      .expect(204);
+
+    // Admin can remove a non-admin member, immediately revoking access on their existing token.
+    await request(app)
+      .delete(`/api/v1/tenant-admin/members/${staffId}`)
+      .set(auth(admin1))
+      .expect(204);
+    await request(app).get('/api/v1/seasons').set(auth(staffSession)).expect(401);
+
+    // Pending invite can be revoked.
+    const pendingInvite = await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(admin1))
+      .send({ email: 'revoke-me@manage-co.example.org', role: 'librarian' })
+      .expect(201);
+    await request(app)
+      .delete(`/api/v1/tenant-admin/invites/${pendingInvite.body.id}`)
+      .set(auth(admin1))
+      .expect(204);
+
+    const membersRes = await request(app)
+      .get('/api/v1/tenant-admin/members')
+      .set(auth(owner))
+      .expect(200);
+    expect(membersRes.body.members.map((m: { id: string }) => m.id).sort()).toEqual(
+      [ownerId, admin1Id].sort(),
+    );
+    expect(membersRes.body.pendingInvites).toHaveLength(0);
+  });
+
+  it('exempts non-musician staff from seat limits while counting musician members', async () => {
+    const owner = await signup('seats-co', 'Seats Co');
+    // Force tenant onto free plan (maxSeats: 1) so seat limits are exercised immediately.
+    const { Tenant } = await platform();
+    await Tenant.updateOne(
+      { slug: 'seats-co' },
+      { $set: { status: 'active', plan: 'free', trialEndsAt: null } },
+    );
+
+    // Register the owner as a musician -> consumes the single seat (1/1).
+    const instruments = await request(app).get('/api/v1/instruments').set(auth(owner)).expect(200);
+    const fluteId = instruments.body[0].id as string;
+    await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(owner))
+      .send({
+        name: 'Owner Musician',
+        email: 'owner@seats-co.example.org',
+        instruments: [{ instrumentId: fluteId, rank: 1 }],
+      })
+      .expect(201);
+
+    // Register another musician (not yet a platform user).
+    await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(owner))
+      .send({
+        name: 'Second Musician',
+        email: 'player2@seats-co.example.org',
+        instruments: [{ instrumentId: fluteId, rank: 1 }],
+      })
+      .expect(201);
+
+    // Inviting staff-only accounts (not in Musician collection) succeeds despite 1/1 seat used.
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'assistant-staff@seats-co.example.org', role: 'assistant' })
+      .expect(201);
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'librarian-staff@seats-co.example.org', role: 'librarian' })
+      .expect(201);
+
+    // Inviting someone who IS a registered musician exceeds maxSeats (1) and returns 402.
+    const overLimit = await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'player2@seats-co.example.org', role: 'director' })
+      .expect(402);
+    expect(overLimit.body.error.details).toMatchObject({ resource: 'seats', limit: 1, used: 1 });
+
+    // Expired invites for musicians do not consume seats.
+    await Tenant.updateOne({ slug: 'seats-co' }, { $set: { 'limits.maxSeats': 2, plan: 'monthly' } });
+    const { Invite } = await platform();
+    const tenantDoc = await Tenant.findOne({ slug: 'seats-co' }).lean();
+    await Invite.create({
+      tenantId: tenantDoc!._id,
+      email: 'player2@seats-co.example.org',
+      role: 'director',
+      tokenHash: 'expired-hash-for-seat-test',
+      invitedBy: tenantDoc!._id,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'player2@seats-co.example.org', role: 'director' })
+      .expect(201);
   });
 });

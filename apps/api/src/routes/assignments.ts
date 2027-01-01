@@ -7,7 +7,7 @@ import {
   ordinalPartLabel,
   runAssignmentSchema,
 } from '@score-assign/shared';
-import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
+import { requireAnyRole, requireAuth, tenantContext } from '../middleware/context.js';
 import { asyncRoute, notFound } from '../middleware/errors.js';
 import { executeRun, revertRun, warningsForMove } from '../services/assignmentService.js';
 import { assignmentNoticeEmail, emailProvider, type EmailAttachment } from '../services/email.js';
@@ -123,7 +123,7 @@ assignmentsRouter.get(
  */
 assignmentsRouter.post(
   '/seasons/:seasonId/runs',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     const input = runAssignmentSchema.parse(req.body ?? {});
@@ -181,7 +181,7 @@ assignmentsRouter.get(
 
 assignmentsRouter.post(
   '/runs/:runId/revert',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const restored = await revertRun(db, req.params.runId!);
@@ -192,7 +192,7 @@ assignmentsRouter.post(
 /** Drag a musician from the pool onto a part. */
 assignmentsRouter.post(
   '/seasons/:seasonId/assignments',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = createAssignmentSchema.parse(req.body);
@@ -223,7 +223,7 @@ assignmentsRouter.post(
 /** Drag a musician from one part to another. */
 assignmentsRouter.patch(
   '/assignments/:id',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = moveAssignmentSchema.parse(req.body);
@@ -258,7 +258,7 @@ const bulkLockSchema = z.object({ locked: z.boolean() });
 
 assignmentsRouter.post(
   '/seasons/:seasonId/songs/:songId/lock',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { locked } = bulkLockSchema.parse(req.body);
@@ -284,7 +284,7 @@ const unassignSongSchema = z.object({ includeLocked: z.boolean().default(false) 
 
 assignmentsRouter.delete(
   '/seasons/:seasonId/songs/:songId/assignments',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { includeLocked } = unassignSongSchema.parse(req.body ?? {});
@@ -307,7 +307,7 @@ assignmentsRouter.delete(
 
 assignmentsRouter.post(
   '/assignments/:id/lock',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const locked = req.body?.locked !== false;
@@ -323,7 +323,7 @@ assignmentsRouter.post(
 
 assignmentsRouter.delete(
   '/assignments/:id',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const deleted = await db.Assignment.findByIdAndDelete(req.params.id);
@@ -335,7 +335,7 @@ assignmentsRouter.delete(
 /** Emails each musician the parts they currently hold. */
 assignmentsRouter.post(
   '/seasons/:seasonId/notify',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     const seasonId = new Types.ObjectId(req.params.seasonId);

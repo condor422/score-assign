@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import type { Types } from 'mongoose';
 import { intakeFormSchema, reservedSlugs } from '@score-assign/shared';
-import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
+import { requireAnyRole, requireAuth, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, conflict, notFound } from '../middleware/errors.js';
 
 export const formsRouter = Router();
@@ -64,7 +64,7 @@ formsRouter.get(
 
 formsRouter.post(
   '/',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = intakeFormSchema.parse(req.body);
@@ -80,7 +80,7 @@ formsRouter.post(
 
 formsRouter.put(
   '/:id',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = intakeFormSchema.parse(req.body);

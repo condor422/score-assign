@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DndContext,
   DragOverlay,
@@ -17,7 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useSession } from '../auth/SessionContext';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { ChevronIcon } from '../components/Icons';
+import { ChevronIcon, ListIcon } from '../components/Icons';
 import { MusicianAssignmentGrid } from '../components/MusicianAssignmentGrid';
 import { RosterGrid } from '../components/RosterGrid';
 import { ApiError, api, apiBlob } from '../lib/api';
@@ -119,29 +120,67 @@ function MusicianChip({
 
 function PartColumn({
   part,
+  highlighted,
   onLock,
   onRemove,
+  onGoToPartsList,
 }: {
   part: BoardPart;
+  highlighted: boolean;
   onLock(assignment: BoardAssignment): void;
   onRemove(assignment: BoardAssignment): void;
+  onGoToPartsList(): void;
 }): JSX.Element {
   const { setNodeRef, isOver } = useDroppable({ id: part.id });
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const setCardRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      cardRef.current = node;
+      setNodeRef(node);
+    },
+    [setNodeRef],
+  );
+  useEffect(() => {
+    if (!highlighted) return;
+    const frame = window.requestAnimationFrame(() => {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      cardRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [highlighted]);
   const short = part.assignments.length < part.minPlayers;
 
   return (
     <div
-      ref={setNodeRef}
+      ref={setCardRef}
+      tabIndex={-1}
       className={clsx(
-        'w-64 shrink-0 rounded-lg border p-3',
-        isOver ? 'border-ink bg-slate-50' : 'border-slate-200 bg-white',
+        'w-64 shrink-0 rounded-lg border p-3 transition-colors focus:outline-none',
+        isOver
+          ? 'border-ink bg-slate-50'
+          : highlighted
+            ? 'border-gold bg-amber-50/70 ring-2 ring-gold'
+            : 'border-slate-200 bg-white',
       )}
     >
       <div className="mb-2">
-        <p className="text-sm font-semibold">
-          {part.instrumentName} {part.partLabel}
-        </p>
-        <p className="hint">{part.songTitle}</p>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">
+              {part.instrumentName} {part.partLabel}
+            </p>
+            <p className="hint">{part.songTitle}</p>
+          </div>
+          <button
+            type="button"
+            className="shrink-0 rounded p-1 text-slate-400 hover:bg-champagne/50 hover:text-teal"
+            aria-label={`Go to Parts List for ${part.instrumentName} ${part.partLabel}`}
+            title="Go to Parts List"
+            onClick={onGoToPartsList}
+          >
+            <ListIcon />
+          </button>
+        </div>
         <p className="mt-1 flex items-center gap-2">
           <span className="badge bg-slate-100 text-slate-700">{part.difficulty}</span>
           <span
@@ -270,6 +309,7 @@ function SongPanel({
   parts,
   uncovered,
   expanded,
+  highlightedPartId,
   locking,
   unassigning,
   onToggle,
@@ -277,12 +317,14 @@ function SongPanel({
   onUnassignAll,
   onLock,
   onRemove,
+  onGoToPartsList,
 }: {
   title: string;
   groupNames: string[];
   parts: BoardPart[];
   uncovered: Board['roster'];
   expanded: boolean;
+  highlightedPartId: string | null;
   locking: boolean;
   unassigning: boolean;
   onToggle(): void;
@@ -290,6 +332,7 @@ function SongPanel({
   onUnassignAll(): void;
   onLock(assignment: BoardAssignment): void;
   onRemove(assignment: BoardAssignment): void;
+  onGoToPartsList(part: BoardPart): void;
 }): JSX.Element {
   const filledParts = parts.filter((p) => p.assignments.length >= p.minPlayers).length;
   const totalParts = parts.length;
@@ -373,7 +416,14 @@ function SongPanel({
           ) : null}
           <div className="flex flex-wrap gap-4">
             {parts.map((part) => (
-              <PartColumn key={part.id} part={part} onLock={onLock} onRemove={onRemove} />
+              <PartColumn
+                key={part.id}
+                part={part}
+                highlighted={highlightedPartId === part.id}
+                onLock={onLock}
+                onRemove={onRemove}
+                onGoToPartsList={() => onGoToPartsList(part)}
+              />
             ))}
           </div>
         </div>
@@ -383,10 +433,13 @@ function SongPanel({
 }
 
 export function AssignmentBoardPage(): JSX.Element {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [dragging, setDragging] = useState<DragData | null>(null);
   const [selectedMusicianId, setSelectedMusicianId] = useState<string | null>(null);
   const [rosterGridOpen, setRosterGridOpen] = useState(false);
+  const [highlightedPartId, setHighlightedPartId] = useState<string | null>(null);
   const draggedRef = useRef(false);
   const [notice, setNotice] = useState<{ tone: 'warn' | 'info' | 'error'; text: string } | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -410,8 +463,42 @@ export function AssignmentBoardPage(): JSX.Element {
     enabled: Boolean(seasonId),
   });
 
+  useEffect(() => {
+    const targetSongId = searchParams.get('songId');
+    const targetPartId = searchParams.get('partId');
+    if (!targetSongId && !targetPartId) return;
+    if (!board.data) return;
+
+    const resolvedSongId =
+      targetSongId ?? board.data.parts.find((p) => p.id === targetPartId)?.songId ?? null;
+    if (resolvedSongId) {
+      setCollapsedIds((prev) => {
+        if (!prev.has(resolvedSongId)) return prev;
+        const next = new Set(prev);
+        next.delete(resolvedSongId);
+        return next;
+      });
+    }
+    if (targetPartId && board.data.parts.some((p) => p.id === targetPartId)) {
+      setHighlightedPartId(targetPartId);
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('songId');
+    next.delete('partId');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, board.data]);
+
+  useEffect(() => {
+    if (!highlightedPartId) return;
+    const timer = window.setTimeout(() => setHighlightedPartId(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [highlightedPartId]);
+
   const { session } = useSession();
-  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
+  const isDirector = Boolean(
+    session?.user.role && ['owner', 'admin', 'director', 'assistant'].includes(session.user.role),
+  );
   const musicians = useQuery({
     queryKey: ['musicians', seasonId],
     queryFn: () => api<Musician[]>(seasonId ? `/musicians?seasonId=${seasonId}` : '/musicians'),
@@ -845,6 +932,7 @@ export function AssignmentBoardPage(): JSX.Element {
                   parts={parts}
                   uncovered={uncoveredMusicians(board.data!, songId, parts)}
                   expanded={!collapsedIds.has(songId)}
+                  highlightedPartId={highlightedPartId}
                   locking={lockSong.isPending}
                   unassigning={unassignSong.isPending}
                   onToggle={() => toggleSong(songId)}
@@ -861,6 +949,11 @@ export function AssignmentBoardPage(): JSX.Element {
                     lock.mutate({ assignmentId: assignment.id, locked: !assignment.locked })
                   }
                   onRemove={(assignment) => remove.mutate(assignment.id)}
+                  onGoToPartsList={(part) =>
+                    navigate(
+                      `/program?songId=${encodeURIComponent(part.songId)}&partId=${encodeURIComponent(part.id)}`,
+                    )
+                  }
                 />
               ))}
               {board.data.parts.length === 0 ? (
@@ -892,6 +985,9 @@ export function AssignmentBoardPage(): JSX.Element {
       {board.data && rosterGridOpen ? (
         <RosterGrid
           roster={board.data.roster}
+          musicians={musicians.data ?? []}
+          instruments={board.data.instruments}
+          programGroupIds={program?.groupIds ?? []}
           parts={board.data.parts}
           onClose={handleCloseRosterGrid}
         />

@@ -29,13 +29,18 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     const token = bearer(req);
     if (!token) throw unauthorized();
     const claims = verifyAccessToken(token);
-    req.auth = claims;
 
-    const { Tenant } = platformModels(getBaseConnection());
-    const tenant = await Tenant.findById(claims.tenantId);
+    const { PlatformUser, Tenant } = platformModels(getBaseConnection());
+    const [tenant, user] = await Promise.all([
+      Tenant.findById(claims.tenantId),
+      PlatformUser.findById(claims.sub, { memberships: 1 }).lean(),
+    ]);
     if (!tenant) throw unauthorized('Tenant no longer exists');
     if (tenant.status === 'suspended') throw forbidden('This workspace is suspended');
+    const membership = user?.memberships.find((m) => String(m.tenantId) === claims.tenantId);
+    if (!membership) throw unauthorized('Membership no longer exists');
 
+    req.auth = { ...claims, role: membership.role };
     req.tenant = tenant;
     req.db = getTenantModels(tenant.dbName);
     next();
@@ -49,6 +54,18 @@ export function requireRole(minimum: TenantRole) {
     if (!req.auth) return next(unauthorized());
     if (roleRank[req.auth.role] < roleRank[minimum]) {
       return next(forbidden(`Requires ${minimum} access or higher`));
+    }
+    next();
+  };
+}
+
+/** Checks explicit role membership rather than rank ladder, for non-contiguous scopes. */
+export function requireAnyRole(...roles: TenantRole[]) {
+  const allowed = new Set<TenantRole>(roles);
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) return next(unauthorized());
+    if (!allowed.has(req.auth.role)) {
+      return next(forbidden(`Requires one of: ${roles.join(', ')}`));
     }
     next();
   };

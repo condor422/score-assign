@@ -6,10 +6,12 @@ import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ProgramPage } from './pages/ProgramPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { MusiciansPage } from './pages/MusiciansPage';
 import { AssignmentBoardPage } from './pages/AssignmentBoardPage';
 import { FormBuilderPage } from './pages/FormBuilderPage';
 import { BillingPage } from './pages/BillingPage';
+import { TeamPage } from './pages/TeamPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminPage } from './pages/AdminPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
@@ -65,10 +67,14 @@ export function App(): JSX.Element {
         <Route element={<AppLayout />} path="/">
           <Route index element={<DashboardPage />} />
           <Route path="program" element={<ProgramPage />} />
+          <Route path="library" element={<LibraryPage />} />
           <Route path="musicians" element={<MusiciansPage />} />
           <Route path="assignments" element={<AssignmentBoardPage />} />
           <Route path="form" element={<FormBuilderPage />} />
-          <Route path="billing" element={<BillingPage />} />
+          {session.user.role === 'owner' || session.user.role === 'admin' ? (
+            <Route path="team" element={<TeamPage />} />
+          ) : null}
+          {session.user.role === 'owner' ? <Route path="billing" element={<BillingPage />} /> : null}
           <Route path="profile" element={<ProfilePage />} />
           {session.user.isPlatformAdmin ? <Route path="admin" element={<AdminPage />} /> : null}
           <Route path="*" element={<Navigate to="/" replace />} />
