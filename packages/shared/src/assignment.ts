@@ -102,7 +102,7 @@ export type WarningCode =
   | 'instrument_mismatch'
   | 'outside_groups'
   | 'experience_exceeded'
-  | 'same_song_instrument_conflict';
+  | 'same_song_conflict';
 
 export interface AssignmentWarning {
   code: WarningCode;
@@ -136,8 +136,8 @@ export interface MusicianState {
   /** groupId -> instrumentId -> rank. */
   rankByGroup: Map<string, Map<string, number>>;
   assignedPartIds: Set<string>;
-  /** `${songId}:${instrumentId}` keys already held by this musician. */
-  assignedSongInstrumentKeys: Set<string>;
+  /** Song ids already held by this musician (at most one part per song). */
+  assignedSongIds: Set<string>;
   instrumentsPlayed: Set<string>;
   /** Number of assigned parts held per instrument. */
   countByInstrument: Map<string, number>;
@@ -146,10 +146,6 @@ export interface MusicianState {
 }
 
 const MAX_DIFFICULTY_RANK = Math.max(...Object.values(difficultyRank));
-
-function songInstrumentKey(songId: string, instrumentId: string): string {
-  return `${songId}:${instrumentId}`;
-}
 
 function exceedsExperience(experience: ExperienceLevel | null, difficulty: Difficulty): boolean {
   if (!experience) return false;
@@ -199,7 +195,7 @@ export function groupLoad(state: MusicianState, part: EnginePart): number {
 
 function holdPart(state: MusicianState, part: EnginePart): void {
   state.assignedPartIds.add(part.id);
-  state.assignedSongInstrumentKeys.add(songInstrumentKey(part.songId, part.instrumentId));
+  state.assignedSongIds.add(part.songId);
   state.countByInstrument.set(
     part.instrumentId,
     (state.countByInstrument.get(part.instrumentId) ?? 0) + 1,
@@ -211,7 +207,7 @@ function holdPart(state: MusicianState, part: EnginePart): void {
 
 function releasePart(state: MusicianState, part: EnginePart): void {
   state.assignedPartIds.delete(part.id);
-  state.assignedSongInstrumentKeys.delete(songInstrumentKey(part.songId, part.instrumentId));
+  state.assignedSongIds.delete(part.songId);
   const nextCount = (state.countByInstrument.get(part.instrumentId) ?? 1) - 1;
   if (nextCount <= 0) state.countByInstrument.delete(part.instrumentId);
   else state.countByInstrument.set(part.instrumentId, nextCount);
@@ -233,7 +229,7 @@ function buildState(musicians: EngineMusician[]): Map<string, MusicianState> {
         ]),
       ),
       assignedPartIds: new Set(),
-      assignedSongInstrumentKeys: new Set(),
+      assignedSongIds: new Set(),
       instrumentsPlayed: new Set(),
       countByInstrument: new Map(),
       loadByGroup: new Map(),
@@ -254,9 +250,7 @@ function isEligible(state: MusicianState, part: EnginePart, defaultMax: number):
   if (rankFor(state, part) === undefined) return false;
   if (part.eligibleMusicianIds && !part.eligibleMusicianIds.has(state.musician.id)) return false;
   if (state.assignedPartIds.has(part.id)) return false;
-  if (state.assignedSongInstrumentKeys.has(songInstrumentKey(part.songId, part.instrumentId))) {
-    return false;
-  }
+  if (state.assignedSongIds.has(part.songId)) return false;
   if (exceedsExperience(state.musician.experienceLevel, part.difficulty)) return false;
   if (groupLoad(state, part) >= maxAssignmentsFor(state, defaultMax)) return false;
   const wouldBeNewInstrument = !state.instrumentsPlayed.has(part.instrumentId);
@@ -347,23 +341,22 @@ export function runAssignment(
   const partById = new Map(parts.map((p) => [p.id, p]));
 
   // Locked assignments are preserved verbatim and count toward every budget.
-  const lockedSongInstruments = new Map<string, Set<string>>();
+  const lockedSongs = new Map<string, Set<string>>();
   for (const locked of existing.filter((a) => a.locked)) {
     const state = states.get(locked.musicianId);
     const part = partById.get(locked.partId);
     if (!state || !part) continue;
-    const key = songInstrumentKey(part.songId, part.instrumentId);
-    const seen = lockedSongInstruments.get(locked.musicianId) ?? new Set<string>();
-    if (seen.has(key)) {
+    const seen = lockedSongs.get(locked.musicianId) ?? new Set<string>();
+    if (seen.has(part.songId)) {
       warnings.push({
-        code: 'same_song_instrument_conflict',
+        code: 'same_song_conflict',
         musicianId: locked.musicianId,
         partId: part.id,
-        message: 'Musician is locked onto multiple parts for the same instrument in this song.',
+        message: 'Musician is locked onto multiple parts in this song.',
       });
     }
-    seen.add(key);
-    lockedSongInstruments.set(locked.musicianId, seen);
+    seen.add(part.songId);
+    lockedSongs.set(locked.musicianId, seen);
     assignments.push(locked);
     holdPart(state, part);
     state.instrumentsPlayed.add(locked.instrumentId);
@@ -396,16 +389,23 @@ export function runAssignment(
     for (const part of orderedParts) {
       while ((partLoad.get(part.id) ?? 0) < target(part)) {
         let best: MusicianState | null = null;
+        let bestRank = Number.POSITIVE_INFINITY;
         let bestScore = Number.NEGATIVE_INFINITY;
         for (const state of states.values()) {
           if (!isEligible(state, part, defaultMax)) continue;
+          const rank = rankFor(state, part)!;
           const score = scoreCandidate(state, part, weights);
-          // Ties break on id so runs are reproducible.
+          // Contested slots go to higher instrument priority (lower rank), then score, then id.
           if (
-            score > bestScore ||
-            (score === bestScore && best !== null && state.musician.id < best.musician.id)
+            rank < bestRank ||
+            (rank === bestRank && score > bestScore) ||
+            (rank === bestRank &&
+              score === bestScore &&
+              best !== null &&
+              state.musician.id < best.musician.id)
           ) {
             best = state;
+            bestRank = rank;
             bestScore = score;
           }
         }
@@ -505,9 +505,12 @@ function rebalance(
       const part = partById.get(assignment.partId);
       if (!donor || !part) continue;
       const released = loadChange(donor, part, -1);
+      const donorRank = rankFor(donor, part) ?? Number.POSITIVE_INFINITY;
       const before = scoreCandidate(donor, part, weights);
       for (const receiver of receivers) {
         if (receiver === donor || !isEligible(receiver, part, defaultMax)) continue;
+        const receiverRank = rankFor(receiver, part) ?? Number.POSITIVE_INFINITY;
+        if (receiverRank > donorRank) continue;
         const gain = -(released + loadChange(receiver, part, 1));
         if (gain <= 0 || (best && gain <= best.gain)) continue;
         // Accept any move whose score loss is smaller than the load penalty it removes.
@@ -534,18 +537,18 @@ function recomputeInstruments(
   partById: Map<string, EnginePart>,
 ): void {
   const instrumentsPlayed = new Set<string>();
-  const assignedSongInstrumentKeys = new Set<string>();
+  const assignedSongIds = new Set<string>();
   const countByInstrument = new Map<string, number>();
   for (const a of assignments) {
     if (a.musicianId !== state.musician.id) continue;
     const part = partById.get(a.partId);
     if (!part) continue;
     instrumentsPlayed.add(part.instrumentId);
-    assignedSongInstrumentKeys.add(songInstrumentKey(part.songId, part.instrumentId));
+    assignedSongIds.add(part.songId);
     countByInstrument.set(part.instrumentId, (countByInstrument.get(part.instrumentId) ?? 0) + 1);
   }
   state.instrumentsPlayed = instrumentsPlayed;
-  state.assignedSongInstrumentKeys = assignedSongInstrumentKeys;
+  state.assignedSongIds = assignedSongIds;
   state.countByInstrument = countByInstrument;
 }
 
@@ -593,7 +596,7 @@ export function validateManualMove(
   musician: EngineMusician,
   part: EnginePart,
   currentAssignments: EngineAssignment[],
-  allParts?: EnginePart[],
+  _allParts?: EnginePart[],
 ): AssignmentWarning[] {
   const warnings: AssignmentWarning[] = [];
   const [state] = buildState([musician]).values();
@@ -626,20 +629,6 @@ export function validateManualMove(
   }
 
   const held = currentAssignments.filter((a) => a.musicianId === musician.id);
-  const partById = new Map((allParts ?? []).map((p) => [p.id, p]));
-  const hasSameSongInstrument = held.some((a) => {
-    if (a.partId === part.id) return false;
-    const songId = a.songId ?? partById.get(a.partId)?.songId;
-    return songId === part.songId && a.instrumentId === part.instrumentId;
-  });
-  if (hasSameSongInstrument) {
-    warnings.push({
-      code: 'same_song_instrument_conflict',
-      musicianId: musician.id,
-      partId: part.id,
-      message: 'Musician is already assigned to another part for this instrument in this song.',
-    });
-  }
   const otherInstruments = new Set(
     held.filter((a) => a.partId !== part.id).map((a) => a.instrumentId),
   );

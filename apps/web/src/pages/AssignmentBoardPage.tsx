@@ -271,8 +271,10 @@ function SongPanel({
   uncovered,
   expanded,
   locking,
+  unassigning,
   onToggle,
   onLockAll,
+  onUnassignAll,
   onLock,
   onRemove,
 }: {
@@ -282,8 +284,10 @@ function SongPanel({
   uncovered: Board['roster'];
   expanded: boolean;
   locking: boolean;
+  unassigning: boolean;
   onToggle(): void;
   onLockAll(locked: boolean): void;
+  onUnassignAll(): void;
   onLock(assignment: BoardAssignment): void;
   onRemove(assignment: BoardAssignment): void;
 }): JSX.Element {
@@ -340,6 +344,14 @@ function SongPanel({
               {allLocked ? 'Unlock all' : 'Lock all'}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="rounded-md border border-red-300 bg-white px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!hasAssignments || unassigning}
+            onClick={onUnassignAll}
+          >
+            Unassign All Parts
+          </button>
           <button
             type="button"
             className="p-1 text-slate-400 hover:text-slate-600"
@@ -514,6 +526,11 @@ export function AssignmentBoardPage(): JSX.Element {
     title: string;
   } | null>(null);
 
+  const [pendingUnassignSong, setPendingUnassignSong] = useState<{
+    songId: string;
+    title: string;
+  } | null>(null);
+
   const lockSong = useMutation({
     mutationFn: (input: { songId: string; locked: boolean }) =>
       api<{ updated: number; locked: boolean }>(`/seasons/${seasonId}/songs/${input.songId}/lock`, {
@@ -528,6 +545,23 @@ export function AssignmentBoardPage(): JSX.Element {
       setNotice({
         tone: 'error',
         text: error instanceof ApiError ? error.message : 'Could not update song locks',
+      }),
+  });
+
+  const unassignSong = useMutation({
+    mutationFn: (input: { songId: string; includeLocked: boolean }) =>
+      api<{ deleted: number }>(`/seasons/${seasonId}/songs/${input.songId}/assignments`, {
+        method: 'DELETE',
+        body: { includeLocked: input.includeLocked },
+      }),
+    onSuccess: () => {
+      setPendingUnassignSong(null);
+      invalidate();
+    },
+    onError: (error) =>
+      setNotice({
+        tone: 'error',
+        text: error instanceof ApiError ? error.message : 'Could not unassign parts',
       }),
   });
 
@@ -812,6 +846,7 @@ export function AssignmentBoardPage(): JSX.Element {
                   uncovered={uncoveredMusicians(board.data!, songId, parts)}
                   expanded={!collapsedIds.has(songId)}
                   locking={lockSong.isPending}
+                  unassigning={unassignSong.isPending}
                   onToggle={() => toggleSong(songId)}
                   onLockAll={(nextLocked) => {
                     const hasLocked = parts.some((p) => p.assignments.some((a) => a.locked));
@@ -821,6 +856,7 @@ export function AssignmentBoardPage(): JSX.Element {
                     }
                     lockSong.mutate({ songId, locked: nextLocked });
                   }}
+                  onUnassignAll={() => setPendingUnassignSong({ songId, title: parts[0]!.songTitle })}
                   onLock={(assignment) =>
                     lock.mutate({ assignmentId: assignment.id, locked: !assignment.locked })
                   }
@@ -871,6 +907,60 @@ export function AssignmentBoardPage(): JSX.Element {
         >
           These parts have been manually locked, are you sure you want to unlock?
         </ConfirmDialog>
+      ) : null}
+
+      {pendingUnassignSong ? (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 px-4"
+          role="presentation"
+          onClick={() => setPendingUnassignSong(null)}
+          onKeyDown={(event) => event.key === 'Escape' && setPendingUnassignSong(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unassign-song-title"
+            className="card w-full max-w-lg space-y-3"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="unassign-song-title" className="text-lg font-semibold">
+              Unassign parts for {pendingUnassignSong.title}?
+            </h2>
+            <p className="text-sm text-slate-700">
+              Remove part assignments for this song? Locked parts can be kept or cleared.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setPendingUnassignSong(null)}
+                autoFocus
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                disabled={unassignSong.isPending}
+                onClick={() =>
+                  unassignSong.mutate({ songId: pendingUnassignSong.songId, includeLocked: false })
+                }
+              >
+                Unassign Unlocked Parts
+              </button>
+              <button
+                type="button"
+                className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                disabled={unassignSong.isPending}
+                onClick={() =>
+                  unassignSong.mutate({ songId: pendingUnassignSong.songId, includeLocked: true })
+                }
+              >
+                Unassign All Parts
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

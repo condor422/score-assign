@@ -2598,4 +2598,128 @@ describe('workstreams A–E API endpoints', () => {
     expect(zipText).toContain('manifest.csv');
     expect(zipText).toContain('syrinx-flute-1.pdf');
   });
+
+  it('unassigns parts per song with includeLocked false/true without touching other songs or seasons', async () => {
+    const session = await signup('ws-unassign', 'WS Unassign Choir');
+    const [seasonsRes, instrumentsRes] = await Promise.all([
+      request(app).get('/api/v1/seasons').set(auth(session)).expect(200),
+      request(app).get('/api/v1/instruments').set(auth(session)).expect(200),
+    ]);
+    const season1Id = seasonsRes.body[0].id as string;
+    const season2Res = await request(app)
+      .post('/api/v1/seasons')
+      .set(auth(session))
+      .send({ name: 'Second Season' })
+      .expect(201);
+    const season2Id = season2Res.body.id as string;
+    const flute = instrumentsRes.body.find((i: { name: string }) => i.name === 'C Flute');
+
+    const [songA, songB, songOtherSeason] = await Promise.all([
+      request(app).post(`/api/v1/seasons/${season1Id}/songs`).set(auth(session)).send({ title: 'Song A' }).expect(201),
+      request(app).post(`/api/v1/seasons/${season1Id}/songs`).set(auth(session)).send({ title: 'Song B' }).expect(201),
+      request(app).post(`/api/v1/seasons/${season2Id}/songs`).set(auth(session)).send({ title: 'Song C' }).expect(201),
+    ]);
+
+    const [partA1, partA2, partB1, partC1] = await Promise.all([
+      request(app)
+        .post(`/api/v1/seasons/${season1Id}/parts`)
+        .set(auth(session))
+        .send({ songId: songA.body.id, instrumentId: flute.id, partNumber: 1, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+        .expect(201),
+      request(app)
+        .post(`/api/v1/seasons/${season1Id}/parts`)
+        .set(auth(session))
+        .send({ songId: songA.body.id, instrumentId: flute.id, partNumber: 2, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+        .expect(201),
+      request(app)
+        .post(`/api/v1/seasons/${season1Id}/parts`)
+        .set(auth(session))
+        .send({ songId: songB.body.id, instrumentId: flute.id, partNumber: 1, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+        .expect(201),
+      request(app)
+        .post(`/api/v1/seasons/${season2Id}/parts`)
+        .set(auth(session))
+        .send({ songId: songOtherSeason.body.id, instrumentId: flute.id, partNumber: 1, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+        .expect(201),
+    ]);
+
+    const [m1, m2] = await Promise.all([
+      request(app)
+        .post('/api/v1/musicians')
+        .set(auth(session))
+        .send({ name: 'M1', email: 'm1@unassign.example.org', instruments: [{ instrumentId: flute.id, rank: 1 }] })
+        .expect(201),
+      request(app)
+        .post('/api/v1/musicians')
+        .set(auth(session))
+        .send({ name: 'M2', email: 'm2@unassign.example.org', instruments: [{ instrumentId: flute.id, rank: 1 }] })
+        .expect(201),
+    ]);
+
+    const a1 = await request(app)
+      .post(`/api/v1/seasons/${season1Id}/assignments`)
+      .set(auth(session))
+      .send({ partId: partA1.body.id, musicianId: m1.body.id })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${season1Id}/assignments`)
+      .set(auth(session))
+      .send({ partId: partA2.body.id, musicianId: m2.body.id })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${season1Id}/assignments`)
+      .set(auth(session))
+      .send({ partId: partB1.body.id, musicianId: m1.body.id })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${season2Id}/assignments`)
+      .set(auth(session))
+      .send({ partId: partC1.body.id, musicianId: m1.body.id })
+      .expect(201);
+
+    // Lock only a1 in Song A.
+    await request(app)
+      .post(`/api/v1/assignments/${a1.body.id}/lock`)
+      .set(auth(session))
+      .send({ locked: true })
+      .expect(200);
+
+    // includeLocked: false removes only unlocked partA2 in Song A.
+    const unlockedRes = await request(app)
+      .delete(`/api/v1/seasons/${season1Id}/songs/${songA.body.id}/assignments`)
+      .set(auth(session))
+      .send({ includeLocked: false })
+      .expect(200);
+    expect(unlockedRes.body).toEqual({ deleted: 1 });
+
+    const boardAfterUnlocked = await request(app)
+      .get(`/api/v1/seasons/${season1Id}/board`)
+      .set(auth(session))
+      .expect(200);
+    const partById = new Map<string, { assignments: unknown[] }>(
+      boardAfterUnlocked.body.parts.map((p: { id: string; assignments: unknown[] }) => [p.id, p]),
+    );
+    expect(partById.get(partA1.body.id)?.assignments).toHaveLength(1);
+    expect(partById.get(partA2.body.id)?.assignments).toHaveLength(0);
+    expect(partById.get(partB1.body.id)?.assignments).toHaveLength(1);
+
+    // includeLocked: true removes remaining locked partA1 in Song A, leaves Song B & Season 2 untouched.
+    const allRes = await request(app)
+      .delete(`/api/v1/seasons/${season1Id}/songs/${songA.body.id}/assignments`)
+      .set(auth(session))
+      .send({ includeLocked: true })
+      .expect(200);
+    expect(allRes.body).toEqual({ deleted: 1 });
+
+    const [board1Final, board2Final] = await Promise.all([
+      request(app).get(`/api/v1/seasons/${season1Id}/board`).set(auth(session)).expect(200),
+      request(app).get(`/api/v1/seasons/${season2Id}/board`).set(auth(session)).expect(200),
+    ]);
+    const finalParts1 = new Map<string, { assignments: unknown[] }>(
+      board1Final.body.parts.map((p: { id: string; assignments: unknown[] }) => [p.id, p]),
+    );
+    expect(finalParts1.get(partA1.body.id)?.assignments).toHaveLength(0);
+    expect(finalParts1.get(partB1.body.id)?.assignments).toHaveLength(1);
+    expect(board2Final.body.parts[0].assignments).toHaveLength(1);
+  });
 });
