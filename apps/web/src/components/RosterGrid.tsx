@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { buildAssignmentMatrix, buildInstrumentTotals, buildSongColumns } from '../lib/assignmentGrid';
 import type { Board, BoardPart, Instrument, Musician } from '../lib/types';
+import { AvailableByInstrument } from './AvailableByInstrument';
 import { AssignmentCell, GridLegend, useDialogFocusTrap } from './MusicianAssignmentGrid';
 
 interface RosterGridProps {
@@ -121,31 +122,7 @@ export function RosterGrid({
               </table>
             </div>
           )}
-          {instrumentTotals.length > 0 ? (
-            <div
-              aria-label="Available players by instrument"
-              className="mt-4 rounded border border-slate-200 bg-slate-50 px-3 py-2.5"
-            >
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Available by instrument
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {instrumentTotals.map((item) => (
-                  <span
-                    key={item.instrumentId}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${
-                      item.count === 0
-                        ? 'border-slate-200 bg-white text-slate-400'
-                        : 'border-slate-300 bg-white text-charcoal'
-                    }`}
-                  >
-                    <span>{item.instrumentName}</span>
-                    <span className="font-semibold tabular-nums">{item.count}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          <AvailableByInstrument totals={instrumentTotals} className="mt-4" />
           <GridLegend />
         </div>
       </div>

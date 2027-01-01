@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
+import { buildInstrumentTotals } from '../lib/assignmentGrid';
+import { AvailableByInstrument } from '../components/AvailableByInstrument';
 import { GroupPicker } from '../components/GroupPicker';
 import { ProgramSettings } from '../components/ProgramSettings';
 import { SongCard } from '../components/SongCard';
 import { useCurrentProgram } from '../lib/program';
-import type { Board, BoardPart, Group, Instrument, LibrarySong, Song } from '../lib/types';
+import type { Board, BoardPart, Group, Instrument, LibrarySong, Musician, Song } from '../lib/types';
 
 type Difficulty = BoardPart['difficulty'];
 
@@ -50,6 +52,24 @@ export function ProgramPage(): JSX.Element {
     queryFn: () => api<Board>(`/seasons/${seasonId}/board`),
     enabled: Boolean(seasonId),
   });
+  const musicians = useQuery({
+    queryKey: ['musicians', seasonId],
+    queryFn: () => api<Musician[]>(seasonId ? `/musicians?seasonId=${seasonId}` : '/musicians'),
+    enabled: Boolean(seasonId),
+  });
+
+  const instrumentTotals = useMemo(
+    () =>
+      board.data && musicians.data
+        ? buildInstrumentTotals(
+            board.data.roster,
+            musicians.data,
+            instruments.data ?? board.data.instruments,
+            program?.groupIds ?? [],
+          )
+        : [],
+    [board.data, musicians.data, instruments.data, program?.groupIds],
+  );
 
   useEffect(() => {
     const targetSongId = searchParams.get('songId');
@@ -449,6 +469,7 @@ export function ProgramPage(): JSX.Element {
           <button className="btn-primary" type="submit" disabled={addParts.isPending}>
             Add parts
           </button>
+          <AvailableByInstrument totals={instrumentTotals} />
         </form>
       </div>
 
