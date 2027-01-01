@@ -134,8 +134,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Assign parts now',
         body: [
           'Nothing is assigned until you press "Assign parts now". It fills every part in the selected program from the musicians in each song\u2019s groups.',
-          'It spreads parts evenly, fills instruments with the fewest capable players first, and respects each musician\u2019s instrument order, doubling choice and limits. When a doubler gives a percentage split, it steers their parts toward that mix.',
-          'The engine never seats a musician on a part harder than their stated experience (musicians with no experience listed can play any part), and never puts one musician on two parts of the same instrument in the same song (different instruments in the same song are fine for doublers).',
+          'Each musician gets at most one part per song. When a part is contested, it goes to the musician who ranked that instrument higher. It spreads parts evenly, fills instruments with the fewest capable players first, and steers doublers toward their declared percentage split across songs.',
+          'The engine never seats a musician on a part harder than their stated experience (musicians with no experience listed can play any part).',
           'Workload is balanced separately in each group. A musician in both the Monday and Wednesday groups gets a fair share of Monday parts and a fair share of Wednesday parts, and their max-parts limit applies to each group. A song shared by several groups is filled once from all their members.',
           'Running it again keeps locked assignments and redoes the rest.',
         ],
@@ -153,8 +153,9 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Adjusting by hand',
         body: [
           'Drag a musician from the pinned roster onto any part in an open song panel to add them, drag between parts to move them, or drop a card back onto the roster to remove it. Open a song panel before dropping a musician into it.',
-          'You will see a warning if a move breaks a rule — such as a part above the musician\u2019s stated experience, a second part on the same instrument in the same song, an unranked instrument, or a different group — but manual moves are always allowed.',
+          'You will see a warning if a move breaks a rule — such as a part above the musician\u2019s stated experience, an unranked instrument, or a different group — but manual moves are always allowed. Directors may also place a musician on multiple parts in the same song without warning.',
           'Lock an individual card to keep it through later runs, or use "Lock all" / "Unlock all" in a song\u2019s header to toggle every assignment in that song at once. Unlocking a song with locked parts asks you to confirm first.',
+          'Use "Unassign All Parts" in a song\u2019s header to clear assignments for that song, choosing either to keep locked parts ("Unassign Unlocked Parts") or clear everything including locked parts ("Unassign All Parts").',
         ],
       },
       {

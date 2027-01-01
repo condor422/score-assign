@@ -72,8 +72,8 @@ describe('runAssignment', () => {
     expect(result.stats.assignmentsCreated).toBe(6);
   });
 
-  it('lets a multi-instrument musician double across instruments', () => {
-    const parts = [part('p1', FLUTE, 1), part('p2', PICC, 1)];
+  it('lets a multi-instrument musician double across different songs', () => {
+    const parts = [part('p1', FLUTE, 1, { songId: 's1' }), part('p2', PICC, 1, { songId: 's2' })];
     const musicians = [musician('m1', [FLUTE, PICC], { willingToDouble: true })];
 
     const result = runAssignment(musicians, parts);
@@ -82,8 +82,8 @@ describe('runAssignment', () => {
     expect(new Set(result.assignments.map((a) => a.instrumentId))).toEqual(new Set([FLUTE, PICC]));
   });
 
-  it('keeps a musician who declined doubling on a single instrument', () => {
-    const parts = [part('p1', FLUTE, 1), part('p2', PICC, 1)];
+  it('keeps a musician who declined doubling on a single instrument across songs', () => {
+    const parts = [part('p1', FLUTE, 1, { songId: 's1' }), part('p2', PICC, 1, { songId: 's2' })];
     const musicians = [musician('m1', [FLUTE, PICC], { willingToDouble: false })];
 
     const result = runAssignment(musicians, parts);
@@ -452,8 +452,8 @@ describe('experience ceiling, intermediate_advanced, doubling split, and song+in
     expect(m2Flute).toBeGreaterThanOrEqual(3);
   });
 
-  it('enforces one part per song per instrument in auto-run and rebalance while allowing different instruments in the same song', () => {
-    // Two flute parts in the same song s1: a single musician can only hold one.
+  it('enforces one part per musician per song in auto-run and rebalance even for different instruments', () => {
+    // Two flute parts and one piccolo part in the same song s1: a solo doubler holds at most one part.
     const sameSongParts = [
       part('f1', FLUTE, 1, { songId: 's1' }),
       part('f2', FLUTE, 2, { songId: 's1' }),
@@ -462,17 +462,14 @@ describe('experience ceiling, intermediate_advanced, doubling split, and song+in
     const solo = musician('m1', [FLUTE, PICC], { willingToDouble: true });
     const result = runAssignment([solo], sameSongParts);
 
-    const fluteParts = result.assignments.filter((a) => a.instrumentId === FLUTE);
-    const piccParts = result.assignments.filter((a) => a.instrumentId === PICC);
-    expect(fluteParts).toHaveLength(1);
-    expect(piccParts).toHaveLength(1);
+    expect(result.assignments).toHaveLength(1);
 
-    // Rebalance must not hand a light musician a second Flute part in a song where they already play Flute.
-    const m1 = musician('m1', [FLUTE]);
-    const m2 = musician('m2', [FLUTE]);
+    // Rebalance must not hand a light musician a second part in a song where they already hold a part (even a different instrument).
+    const m1 = musician('m1', [FLUTE, PICC], { willingToDouble: true });
+    const m2 = musician('m2', [FLUTE, PICC], { willingToDouble: true });
     const rebalanceParts = [
       part('s1f1', FLUTE, 1, { songId: 's1' }),
-      part('s1f2', FLUTE, 2, { songId: 's1' }),
+      part('s1p1', PICC, 1, { songId: 's1' }),
       part('s2f1', FLUTE, 1, { songId: 's2' }),
       part('s3f1', FLUTE, 1, { songId: 's3' }),
     ];
@@ -483,38 +480,54 @@ describe('experience ceiling, intermediate_advanced, doubling split, and song+in
     ];
     const rebalanced = runAssignment([m1, m2], rebalanceParts, locked);
     const m1InS1 = rebalanced.assignments.filter(
-      (a) => a.musicianId === 'm1' && (a.partId === 's1f1' || a.partId === 's1f2'),
+      (a) => a.musicianId === 'm1' && (a.partId === 's1f1' || a.partId === 's1p1'),
     );
     expect(m1InS1).toHaveLength(1);
-    expect(rebalanced.assignments.find((a) => a.partId === 's1f2')?.musicianId).toBe('m2');
+    expect(rebalanced.assignments.find((a) => a.partId === 's1p1')?.musicianId).toBe('m2');
   });
 
-  it('preserves locked same-song same-instrument duplicates verbatim and emits same_song_instrument_conflict warning', () => {
+  it('gives contested slots to the musician with higher instrument rank even under higher load', () => {
+    const parts = [
+      part('s1f1', FLUTE, 1, { songId: 's1' }),
+      part('s2f1', FLUTE, 1, { songId: 's2' }),
+      part('s3p1', PICC, 1, { songId: 's3' }),
+    ];
+    // m1 ranks Piccolo #1 (and is already loaded on s1, s2); m2 ranks Piccolo #3 with zero load.
+    const m1 = musician('m1', [PICC, FLUTE, ALTO], { willingToDouble: true });
+    const m2 = musician('m2', [ALTO, FLUTE, PICC], { willingToDouble: true });
+    const locked = [
+      { partId: 's1f1', musicianId: 'm1', instrumentId: FLUTE, locked: true },
+      { partId: 's2f1', musicianId: 'm1', instrumentId: FLUTE, locked: true },
+    ];
+    const result = runAssignment([m1, m2], parts, locked);
+    expect(result.assignments.find((a) => a.partId === 's3p1')?.musicianId).toBe('m1');
+  });
+
+  it('preserves locked same-song duplicates verbatim and emits same_song_conflict warning', () => {
     const parts = [
       part('f1', FLUTE, 1, { songId: 's1' }),
-      part('f2', FLUTE, 2, { songId: 's1' }),
+      part('p1', PICC, 1, { songId: 's1' }),
     ];
-    const m1 = musician('m1', [FLUTE]);
+    const m1 = musician('m1', [FLUTE, PICC], { willingToDouble: true });
     const locked = [
       { partId: 'f1', musicianId: 'm1', instrumentId: FLUTE, locked: true },
-      { partId: 'f2', musicianId: 'm1', instrumentId: FLUTE, locked: true },
+      { partId: 'p1', musicianId: 'm1', instrumentId: PICC, locked: true },
     ];
     const result = runAssignment([m1], parts, locked);
     expect(result.assignments).toHaveLength(2);
     expect(
-      result.warnings.some(
-        (w) => w.code === 'same_song_instrument_conflict' && w.musicianId === 'm1',
-      ),
+      result.warnings.some((w) => w.code === 'same_song_conflict' && w.musicianId === 'm1'),
     ).toBe(true);
   });
 
-  it('warns on manual move onto a second same-instrument part in the same song', () => {
+  it('produces no warning on manual move onto a second part in the same song', () => {
     const f1 = part('f1', FLUTE, 1, { songId: 's1' });
     const f2 = part('f2', FLUTE, 2, { songId: 's1' });
-    const m1 = musician('m1', [FLUTE]);
+    const p1 = part('p1', PICC, 1, { songId: 's1' });
+    const m1 = musician('m1', [FLUTE, PICC], { willingToDouble: true });
     const existing = [{ partId: 'f1', musicianId: 'm1', instrumentId: FLUTE, locked: false }];
 
-    const warnings = validateManualMove(m1, f2, existing, [f1, f2]);
-    expect(warnings.some((w) => w.code === 'same_song_instrument_conflict')).toBe(true);
+    expect(validateManualMove(m1, f2, existing, [f1, f2, p1])).toEqual([]);
+    expect(validateManualMove(m1, p1, existing, [f1, f2, p1])).toEqual([]);
   });
 });

@@ -280,6 +280,31 @@ assignmentsRouter.post(
   }),
 );
 
+const unassignSongSchema = z.object({ includeLocked: z.boolean().default(false) });
+
+assignmentsRouter.delete(
+  '/seasons/:seasonId/songs/:songId/assignments',
+  requireRole('director'),
+  asyncRoute(async (req: Request, res) => {
+    const { db } = tenantContext(req);
+    const { includeLocked } = unassignSongSchema.parse(req.body ?? {});
+    const seasonId = new Types.ObjectId(req.params.seasonId);
+    const songId = new Types.ObjectId(req.params.songId);
+    const song = await db.Song.findOne({ _id: songId, seasonId }).lean();
+    if (!song) throw notFound('Song not found');
+    const parts = await db.Part.find({ seasonId, songId }, { _id: 1 }).lean();
+    const partIds = parts.map((p) => p._id);
+    if (partIds.length === 0) {
+      res.json({ deleted: 0 });
+      return;
+    }
+    const filter: Record<string, unknown> = { seasonId, partId: { $in: partIds } };
+    if (!includeLocked) filter.locked = false;
+    const result = await db.Assignment.deleteMany(filter);
+    res.json({ deleted: result.deletedCount });
+  }),
+);
+
 assignmentsRouter.post(
   '/assignments/:id/lock',
   requireRole('director'),
