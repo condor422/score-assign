@@ -1322,11 +1322,26 @@ describe('song library', () => {
     // The library song cannot go while a program still uses it.
     await api('delete', `/library/songs/${librarySongId}`).expect(409);
 
-    // Part PDFs are for directors only.
+    // Part PDFs are not accessible to viewers.
     const remaining = (await api('get', `/library/songs/${librarySongId}/files`).expect(200)).body as { id: string }[];
     const { signAccessToken, verifyAccessToken } = await import('../src/services/tokens.js');
-    const { sub, email, tenantId, tenantSlug, isPlatformAdmin } = verifyAccessToken(session.accessToken);
-    const viewerToken = signAccessToken({ sub, email, tenantId, tenantSlug, isPlatformAdmin, role: 'viewer' });
+    const { tenantId, tenantSlug } = verifyAccessToken(session.accessToken);
+    const { PlatformUser } = await platform();
+    const viewerUser = await PlatformUser.create({
+      email: 'viewer@library-pdf.example.org',
+      name: 'Val Viewer',
+      passwordHash: 'not-used',
+      memberships: [{ tenantId, role: 'viewer' }],
+      emailVerifiedAt: new Date(),
+    });
+    const viewerToken = signAccessToken({
+      sub: String(viewerUser._id),
+      email: viewerUser.email,
+      tenantId,
+      tenantSlug,
+      isPlatformAdmin: false,
+      role: 'viewer',
+    });
     const viewer = { accessToken: viewerToken, slug: 'library-pdf' };
     await request(app).get(`/api/v1/library/songs/${librarySongId}/files`).set(auth(viewer)).expect(403);
     await request(app)
@@ -2879,7 +2894,7 @@ describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
       'admin',
       'Admin Two',
     );
-    const { userId: staffId } = await inviteAndAccept(
+    const { session: staffSession, userId: staffId } = await inviteAndAccept(
       admin1,
       'staff@manage-co.example.org',
       'director',
@@ -2941,16 +2956,19 @@ describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
       .set(auth(owner))
       .send({ role: 'librarian' })
       .expect(200);
+    // Demotion takes effect immediately on the member's existing access token.
+    await request(app).get('/api/v1/tenant-admin/members').set(auth(staffSession)).expect(403);
     await request(app)
       .delete(`/api/v1/tenant-admin/members/${admin2Id}`)
       .set(auth(owner))
       .expect(204);
 
-    // Admin can remove a non-admin member.
+    // Admin can remove a non-admin member, immediately revoking access on their existing token.
     await request(app)
       .delete(`/api/v1/tenant-admin/members/${staffId}`)
       .set(auth(admin1))
       .expect(204);
+    await request(app).get('/api/v1/seasons').set(auth(staffSession)).expect(401);
 
     // Pending invite can be revoked.
     const pendingInvite = await request(app)
