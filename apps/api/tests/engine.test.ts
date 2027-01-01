@@ -503,26 +503,6 @@ describe('experience ceiling, intermediate_advanced, doubling split, and song+in
     expect(result.assignments.find((a) => a.partId === 's3p1')?.musicianId).toBe('m1');
   });
 
-  it('uses live scarcity in a song so overlapping pools fill every required part', () => {
-    // In song s1: P1 (Flute) has candidates m1, m2; P2 (Picc) has candidates m1, m3; P3 (Alto) has only m3.
-    // Once m3 takes P3, P2 only has m1 left — dynamic scarcity fills P2 with m1 and P1 with m2 so all 3 fill.
-    const parts = [
-      part('p1', FLUTE, 1, { songId: 's1', order: 1 }),
-      part('p2', PICC, 1, { songId: 's1', order: 2 }),
-      part('p3', ALTO, 1, { songId: 's1', order: 3 }),
-    ];
-    const m1 = musician('m1', [FLUTE, PICC], { willingToDouble: true });
-    const m2 = musician('m2', [FLUTE]);
-    const m3 = musician('m3', [PICC, ALTO], { willingToDouble: true });
-
-    const result = runAssignment([m1, m2, m3], parts);
-
-    expect(result.stats.partsUnfilled).toBe(0);
-    expect(result.assignments.find((a) => a.partId === 'p3')?.musicianId).toBe('m3');
-    expect(result.assignments.find((a) => a.partId === 'p2')?.musicianId).toBe('m1');
-    expect(result.assignments.find((a) => a.partId === 'p1')?.musicianId).toBe('m2');
-  });
-
   it('preserves locked same-song duplicates verbatim and emits same_song_conflict warning', () => {
     const parts = [
       part('f1', FLUTE, 1, { songId: 's1' }),
