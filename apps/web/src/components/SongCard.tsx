@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   DndContext,
   KeyboardSensor,
@@ -24,7 +25,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { GroupPicker } from './GroupPicker';
 import { SongFiles } from './SongFiles';
 import { useSession } from '../auth/SessionContext';
-import { ChevronIcon, GripIcon, PencilIcon, TrashIcon } from './Icons';
+import { ArrowUpRightIcon, ChevronIcon, GripIcon, PencilIcon, TrashIcon } from './Icons';
 
 type Difficulty = BoardPart['difficulty'];
 
@@ -36,6 +37,8 @@ interface Props {
   /** Groups performing in the song's program. */
   groups: Group[];
   expanded: boolean;
+  /** Part ID to scroll into view, focus, and briefly highlight. */
+  focusedPartId?: string | null;
   onToggle(): void;
   /** Refetches parts after a change has been saved. */
   onChanged(): void;
@@ -64,26 +67,46 @@ function PartRow({
   part,
   instruments,
   editing,
+  highlighted,
   onEdit,
   onCancel,
   onSave,
   onDelete,
+  onGoToAssignments,
   saving,
 }: {
   song: Song;
   part: BoardPart;
   instruments: Instrument[];
   editing: boolean;
+  highlighted: boolean;
   onEdit(): void;
   onCancel(): void;
   onSave(draft: Draft): void;
   onDelete(): void;
+  onGoToAssignments(): void;
   saving: boolean;
 }): JSX.Element {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: part.id,
     disabled: editing,
   });
+  const rowRef = useRef<HTMLTableRowElement | null>(null);
+  const setRowRef = useCallback(
+    (node: HTMLTableRowElement | null) => {
+      rowRef.current = node;
+      setNodeRef(node);
+    },
+    [setNodeRef],
+  );
+  useEffect(() => {
+    if (!highlighted) return;
+    const frame = window.requestAnimationFrame(() => {
+      rowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      rowRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [highlighted]);
   const [draft, setDraft] = useState<Draft>({
     instrumentId: part.instrumentId,
     partNumber: part.partNumber,
@@ -107,11 +130,13 @@ function PartRow({
 
   return (
     <tr
-      ref={setNodeRef}
+      ref={setRowRef}
+      tabIndex={-1}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={clsx(
         // Shadows go on the cells: a filter on a table row renders a seam between cells.
-        'bg-white [&>td]:border-b-2 [&>td]:border-gold [&>td]:shadow-[0_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td:first-child]:rounded-l [&>td:first-child]:border-l-4 [&>td:first-child]:shadow-[-3px_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td:last-child]:pr-2',
+        'bg-white focus:outline-none [&>td]:border-b-2 [&>td]:border-gold [&>td]:shadow-[0_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td]:transition-colors [&>td:first-child]:rounded-l [&>td:first-child]:border-l-4 [&>td:first-child]:shadow-[-3px_4px_6px_-3px_rgba(34,37,42,0.35)] [&>td:last-child]:pr-2',
+        highlighted && '[&>td]:bg-amber-50 [&>td:first-child]:border-l-teal',
         isDragging && 'relative z-10 [&>td]:bg-champagne/30',
       )}
     >
@@ -232,6 +257,15 @@ function PartRow({
               <button
                 type="button"
                 className="rounded p-1.5 text-slate-500 hover:bg-champagne/50 hover:text-teal"
+                aria-label={`Go to Assignments for ${part.instrumentName} ${part.partLabel}`}
+                title="Go to Assignments"
+                onClick={onGoToAssignments}
+              >
+                <ArrowUpRightIcon />
+              </button>
+              <button
+                type="button"
+                className="rounded p-1.5 text-slate-500 hover:bg-champagne/50 hover:text-teal"
                 aria-label={`Edit ${part.instrumentName} ${part.partLabel}`}
                 title="Edit"
                 onClick={onEdit}
@@ -256,7 +290,18 @@ function PartRow({
 }
 
 /** One song in the program; expands into its sortable part distribution. */
-export function SongCard({ programId, song, parts, instruments, groups, expanded, onToggle, onChanged }: Props): JSX.Element {
+export function SongCard({
+  programId,
+  song,
+  parts,
+  instruments,
+  groups,
+  expanded,
+  focusedPartId = null,
+  onToggle,
+  onChanged,
+}: Props): JSX.Element {
+  const navigate = useNavigate();
   const [order, setOrder] = useState(parts.map((p) => p.id));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -432,10 +477,16 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
                           part={part}
                           instruments={instruments}
                           editing={editingId === part.id}
+                          highlighted={focusedPartId === part.id}
                           saving={update.isPending}
                           onEdit={() => setEditingId(part.id)}
                           onCancel={() => setEditingId(null)}
                           onSave={(draft) => update.mutate({ id: part.id, draft })}
+                          onGoToAssignments={() =>
+                            navigate(
+                              `/assignments?songId=${encodeURIComponent(song.id)}&partId=${encodeURIComponent(part.id)}`,
+                            )
+                          }
                           onDelete={() => {
                             if (
                               window.confirm(

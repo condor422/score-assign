@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
@@ -18,7 +19,9 @@ export function ProgramPage(): JSX.Element {
   const [composer, setComposer] = useState('');
   const [songGroupIds, setSongGroupIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [expandedSongId, setExpandedSongId] = useState<string | null>(null);
+  const [highlightedPartId, setHighlightedPartId] = useState<string | null>(null);
   const comboRef = useRef<HTMLDivElement>(null);
   const [partForm, setPartForm] = useState({
     songId: '',
@@ -47,6 +50,33 @@ export function ProgramPage(): JSX.Element {
     queryFn: () => api<Board>(`/seasons/${seasonId}/board`),
     enabled: Boolean(seasonId),
   });
+
+  useEffect(() => {
+    const targetSongId = searchParams.get('songId');
+    const targetPartId = searchParams.get('partId');
+    if (!targetSongId && !targetPartId) return;
+    if (!songs.data || !board.data) return;
+
+    const resolvedSongId =
+      targetSongId ?? board.data.parts.find((p) => p.id === targetPartId)?.songId ?? null;
+    if (resolvedSongId && songs.data.some((s) => s.id === resolvedSongId)) {
+      setExpandedSongId(resolvedSongId);
+    }
+    if (targetPartId && board.data.parts.some((p) => p.id === targetPartId)) {
+      setHighlightedPartId(targetPartId);
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('songId');
+    next.delete('partId');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, songs.data, board.data]);
+
+  useEffect(() => {
+    if (!highlightedPartId) return;
+    const timer = window.setTimeout(() => setHighlightedPartId(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [highlightedPartId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedTitle(songTitle.trim()), 200);
@@ -440,6 +470,7 @@ export function ProgramPage(): JSX.Element {
                 instruments={instruments.data ?? []}
                 groups={programGroups}
                 expanded={expandedSongId === song.id}
+                focusedPartId={expandedSongId === song.id ? highlightedPartId : null}
                 onToggle={() => setExpandedSongId((id) => (id === song.id ? null : song.id))}
                 onChanged={refreshParts}
               />

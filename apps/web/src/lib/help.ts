@@ -95,7 +95,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Song cards',
         body: [
           'Click a song card to open its part list. Drag a row by its handle to change the order; the new order saves straight away.',
-          'Use the pencil to edit a part in its row, or the trash can to delete it. Deleting a part also removes anyone assigned to it.',
+          'Use the pencil to edit a part in its row, the trash can to delete it, or the "Go to Assignments" icon in the Actions column to jump straight to that part on the Assignments board. Deleting a part also removes anyone assigned to it.',
           'Players shows how many people the part needs, with the assigned names underneath.',
         ],
       },
@@ -148,9 +148,9 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Board layout',
         body: [
           'The roster stays pinned on the left while you scroll through songs, showing how many parts each musician holds.',
-          'Click any musician in the roster to open a per-song grid of their parts, or press "Roster Grid" at the top of the roster for a summary matrix of every musician\u2019s parts across all songs.',
+          'Click any musician in the roster to open a per-song grid of their parts, or press "Roster Grid" at the top of the roster for a summary matrix of every musician\u2019s parts across all songs. Below the Roster Grid table, "Available by instrument" shows how many active roster musicians will play each workspace instrument regardless of priority rank (scoped to the current program\u2019s groups when groups are configured, including instruments with 0 players).',
           'Songs are listed alphabetically in collapsible panels. Click a song header to open or close it, or use "Expand all" and "Collapse all" above the list.',
-          'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways.',
+          'Each song header shows its groups, how many parts are filled, and a warning when musicians in those groups do not yet have a part in the song. Inside an open panel, parts wrap across rows so you can see the whole song without scrolling sideways. Click the "Go to Parts List" icon on any part card to open that song and highlight the matching part row on the Program page.',
         ],
       },
       {
