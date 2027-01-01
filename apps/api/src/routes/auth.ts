@@ -480,14 +480,19 @@ authRouter.post(
     const input = acceptInviteSchema.parse(req.body);
     const { Invite, PlatformUser, Tenant } = platformModels(getBaseConnection());
 
-    const invite = await Invite.findOne({ tokenHash: hashToken(input.token) });
-    if (!invite || invite.acceptedAt || invite.expiresAt <= new Date()) {
+    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    const now = new Date();
+    const invite = await Invite.findOneAndUpdate(
+      { tokenHash: hashToken(input.token), acceptedAt: null, expiresAt: { $gt: now } },
+      { $set: { acceptedAt: now } },
+      { new: true },
+    );
+    if (!invite) {
       throw badRequest('This invitation is no longer valid');
     }
     const tenant = await Tenant.findById(invite.tenantId);
     if (!tenant) throw badRequest('This workspace no longer exists');
 
-    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     let user = await PlatformUser.findOne({ email: invite.email });
     if (user) {
       if (!user.memberships.some((m) => String(m.tenantId) === String(tenant._id))) {
@@ -504,9 +509,6 @@ authRouter.post(
         emailVerifiedAt: new Date(),
       });
     }
-
-    invite.acceptedAt = new Date();
-    await invite.save();
 
     await sendQuietly(
       welcomeEmail({ to: user.email, name: user.name, tenantName: tenant.name, tenantSlug: tenant.slug }),
