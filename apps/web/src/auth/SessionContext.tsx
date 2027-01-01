@@ -25,11 +25,13 @@ interface SessionState {
   }): Promise<PendingSignupResponse>;
   /** Confirms a pending signup with the emailed link token or the email plus code, then signs in. */
   verifyEmail(input: { token: string } | { email: string; code: string }): Promise<void>;
+  /** Accepts an emailed team invitation and signs into the invited workspace. */
+  acceptInvite(input: { token: string; name: string; password: string }): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
 }
 
-const EMAILED_LINK_PATHS = new Set(['/verify-email', '/reset-password']);
+const EMAILED_LINK_PATHS = new Set(['/verify-email', '/reset-password', '/accept-invite']);
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const ACTIVITY_THROTTLE_MS = 1000;
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const;
@@ -39,6 +41,7 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/confirm-registration' ||
     pathname === '/verify-email' ||
     pathname === '/reset-password' ||
+    pathname === '/accept-invite' ||
     pathname === '/register' ||
     pathname.startsWith('/register/') ||
     pathname === '/musician' ||
@@ -144,6 +147,9 @@ export function SessionProvider({ children }: { children: ReactNode }): JSX.Elem
       },
       async verifyEmail(input) {
         adopt(await api<SessionResponse>('/auth/verify-email', { method: 'POST', body: input }));
+      },
+      async acceptInvite(input) {
+        adopt(await api<SessionResponse>('/auth/accept-invite', { method: 'POST', body: input }));
       },
       async signOut() {
         setSignedOutForInactivity(false);

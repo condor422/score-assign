@@ -308,6 +308,12 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
     summary: 'Directors, admins, assistants, and librarians sign in here. Musicians use the link in their email instead.',
     sections: [
       {
+        heading: 'Accepting an invitation',
+        body: [
+          'Invited team members can open the link in their invitation email to enter their name, choose a password, and join the workspace immediately.',
+        ],
+      },
+      {
         heading: 'Your workspace address',
         body: [
           'Each ensemble has its own address, such as your-ensemble.scoreassign.com. After signing in you are taken there.',
