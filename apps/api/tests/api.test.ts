@@ -3043,5 +3043,23 @@ describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
       .send({ email: 'player2@seats-co.example.org', role: 'director' })
       .expect(402);
     expect(overLimit.body.error.details).toMatchObject({ resource: 'seats', limit: 1, used: 1 });
+
+    // Expired invites for musicians do not consume seats.
+    await Tenant.updateOne({ slug: 'seats-co' }, { $set: { 'limits.maxSeats': 2, plan: 'monthly' } });
+    const { Invite } = await platform();
+    const tenantDoc = await Tenant.findOne({ slug: 'seats-co' }).lean();
+    await Invite.create({
+      tenantId: tenantDoc!._id,
+      email: 'player2@seats-co.example.org',
+      role: 'director',
+      tokenHash: 'expired-hash-for-seat-test',
+      invitedBy: tenantDoc!._id,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await request(app)
+      .post('/api/v1/tenant-admin/invites')
+      .set(auth(owner))
+      .send({ email: 'player2@seats-co.example.org', role: 'director' })
+      .expect(201);
   });
 });

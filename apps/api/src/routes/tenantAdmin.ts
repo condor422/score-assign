@@ -22,9 +22,10 @@ export async function countMusicianSeats(
   db: TenantModels,
 ): Promise<{ seatsUsed: number; pendingSeats: number; musicianEmails: Set<string> }> {
   const { PlatformUser, Invite } = platformModels(getBaseConnection());
+  const now = new Date();
   const [users, invites, musicians] = await Promise.all([
     PlatformUser.find({ 'memberships.tenantId': tenant._id }, { email: 1 }).lean(),
-    Invite.find({ tenantId: tenant._id, acceptedAt: null }, { email: 1 }).lean(),
+    Invite.find({ tenantId: tenant._id, acceptedAt: null, expiresAt: { $gt: now } }, { email: 1 }).lean(),
     db.Musician.find({}, { email: 1 }).lean(),
   ]);
 
@@ -36,9 +37,12 @@ export async function countMusicianSeats(
 
 export async function listTenantMembers(tenant: TenantDoc, db: TenantModels) {
   const { PlatformUser, Invite } = platformModels(getBaseConnection());
+  const now = new Date();
   const [users, invites, musicians] = await Promise.all([
     PlatformUser.find({ 'memberships.tenantId': tenant._id }).lean(),
-    Invite.find({ tenantId: tenant._id, acceptedAt: null }).sort({ createdAt: -1 }).lean(),
+    Invite.find({ tenantId: tenant._id, acceptedAt: null, expiresAt: { $gt: now } })
+      .sort({ createdAt: -1 })
+      .lean(),
     db.Musician.find({}, { email: 1 }).lean(),
   ]);
   const musicianEmails = new Set(musicians.map((m) => m.email.toLowerCase()));
