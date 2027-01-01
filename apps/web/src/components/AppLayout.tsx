@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { roleLabels } from '@score-assign/shared';
 import { useSession } from '../auth/SessionContext';
 import type { HelpTopic } from '../lib/help';
+import { AppFooter } from './AppFooter';
 import { HelpButton } from './HelpButton';
 import { Logo } from './Logo';
 import { TrialBanner } from './TrialBanner';
@@ -27,6 +28,7 @@ const topicByPath: Record<string, HelpTopic> = {
   '/team': 'team',
   '/billing': 'billing',
   '/profile': 'profile',
+  '/contact': 'contact',
   '/admin': 'admin',
 };
 
@@ -43,7 +45,7 @@ export function AppLayout(): JSX.Element {
   ];
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <header className="border-b-2 border-gold bg-maroon text-ivory">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-4">
@@ -98,10 +100,11 @@ export function AppLayout(): JSX.Element {
           ))}
         </nav>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
         <TrialBanner />
         <Outlet />
       </main>
+      <AppFooter />
       <HelpButton topic={topicByPath[pathname.replace(/\/+$/, '')] ?? 'overview'} />
     </div>
   );

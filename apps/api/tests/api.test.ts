@@ -20,6 +20,7 @@ interface Session {
 
 interface SentEmail {
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
 }
@@ -3128,5 +3129,58 @@ describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
       .set(auth(owner))
       .send({ email: 'player2@seats-co.example.org', role: 'director' })
       .expect(201);
+  });
+
+  it('emails support via POST /api/v1/contact for authenticated users', async () => {
+    const owner = await signup('contact-co', 'Contact Co');
+
+    // Unauthenticated requests are rejected.
+    await request(app)
+      .post('/api/v1/contact')
+      .send({
+        name: 'Jane Doe',
+        email: 'jane@contact-co.example.org',
+        subject: 'Question',
+        message: 'Hello there',
+      })
+      .expect(401);
+
+    // Invalid payloads fail validation.
+    await request(app)
+      .post('/api/v1/contact')
+      .set(auth(owner))
+      .send({
+        name: 'Jane Doe',
+        email: 'not-an-email',
+        subject: '',
+        message: '',
+      })
+      .expect(400);
+
+    // Valid submissions email SUPPORT_EMAIL with sender and tenant context.
+    const { result, emails } = await captureEmails(() =>
+      request(app)
+        .post('/api/v1/contact')
+        .set(auth(owner))
+        .send({
+          name: 'Jane Doe',
+          email: 'jane@contact-co.example.org',
+          subject: 'Need help with parts',
+          message: 'How do we add an alto flute part?',
+        })
+        .expect(200),
+    );
+
+    expect(result.body).toEqual({ ok: true });
+    expect(emails).toHaveLength(1);
+    expect(emails[0]).toMatchObject({
+      to: 'info@scoreassign.com',
+      replyTo: 'jane@contact-co.example.org',
+      subject: '[ScoreAssign Contact] Need help with parts',
+    });
+    expect(emails[0]!.text).toContain('Jane Doe');
+    expect(emails[0]!.text).toContain('jane@contact-co.example.org');
+    expect(emails[0]!.text).toContain('contact-co');
+    expect(emails[0]!.text).toContain('How do we add an alto flute part?');
   });
 });

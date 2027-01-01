@@ -81,6 +81,14 @@ export const changePasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
+export const contactSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  email: emailSchema,
+  subject: z.string().trim().min(1, 'Subject is required').max(200),
+  message: z.string().trim().min(1, 'Message is required').max(5000),
+});
+export type ContactInput = z.infer<typeof contactSchema>;
+
 const groupIdsSchema = z.array(z.string().min(1)).max(50);
 
 /** A reusable ensemble within a workspace, e.g. "Monday group". */

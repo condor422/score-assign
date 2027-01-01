@@ -18,6 +18,7 @@ import { adminRouter } from './routes/admin.js';
 import { teamRouter } from './routes/team.js';
 import { tenantAdminRouter } from './routes/tenantAdmin.js';
 import { profileRouter } from './routes/profile.js';
+import { contactRouter } from './routes/contact.js';
 import { musicianAuthRouter, musicianPortalRouter } from './routes/musicianPortal.js';
 
 export function createApp(): Express {
@@ -63,6 +64,7 @@ export function createApp(): Express {
   app.use('/api/v1/team', teamRouter);
   app.use('/api/v1/tenant-admin', tenantAdminRouter);
   app.use('/api/v1/profile', profileRouter);
+  app.use('/api/v1/contact', contactRouter);
   app.use('/api/v1/admin', adminRouter);
 
   app.use((_req, _res, next) => next(notFound('No such endpoint')));
