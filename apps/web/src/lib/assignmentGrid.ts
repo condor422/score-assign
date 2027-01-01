@@ -134,9 +134,6 @@ export function buildInstrumentTotals(
       }
     } else {
       for (const item of musician.instruments) playable.add(item.instrumentId);
-      for (const gp of musician.groupPreferences) {
-        for (const item of gp.instruments) playable.add(item.instrumentId);
-      }
     }
 
     for (const instId of playable) {
