@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { experienceLevels } from '@score-assign/shared';
+import { difficulties, experienceLevels } from '@score-assign/shared';
 import { ApiError, api } from '../lib/api';
 import type { Group, Instrument, InstrumentRanking, Musician } from '../lib/types';
 import { GroupPicker } from './GroupPicker';
 import { alignRankings, GroupRankings, type RankingsByGroup } from './GroupRankings';
 import { InstrumentRanker } from './InstrumentRanker';
-import { ChevronIcon } from './Icons';
+import { ChevronIcon, NoteIcon } from './Icons';
 
 interface Props {
   musician: Musician;
@@ -20,9 +20,16 @@ interface Props {
 
 const experienceLabel: Record<string, string> = {
   intermediate: 'Intermediate',
+  intermediate_advanced: 'Intermediate to Advanced',
   advanced: 'Advanced',
   collegiate: 'Collegiate',
   graduate_professional: 'Graduate / professional',
+};
+
+const difficultyLabel: Record<string, string> = {
+  easier: 'Easier',
+  moderate: 'Moderate',
+  challenging: 'Challenging',
 };
 
 const ids = (ranking: InstrumentRanking[]): string[] =>
@@ -41,6 +48,8 @@ function draftFrom(musician: Musician) {
     fallback,
     willingToDouble: musician.willingToDouble,
     experienceLevel: musician.experienceLevel,
+    difficultyPreference: musician.difficultyPreference,
+    notes: musician.notes ?? '',
   };
 }
 
@@ -75,7 +84,8 @@ export function MusicianCard({ musician, instruments, groups, expanded, onToggle
             .map((g) => ({ groupId: g.id, instruments: toRanking(draft.rankings[g.id]!) })),
           willingToDouble: draft.willingToDouble,
           experienceLevel: draft.experienceLevel,
-          difficultyPreference: musician.difficultyPreference,
+          difficultyPreference: draft.difficultyPreference,
+          notes: draft.notes.trim() || null,
           maxAssignments: musician.maxAssignments,
           active: musician.active,
         },
@@ -99,7 +109,18 @@ export function MusicianCard({ musician, instruments, groups, expanded, onToggle
         onClick={onToggle}
       >
         <div className="min-w-0">
-          <h3 className="font-semibold text-charcoal">{musician.name}</h3>
+          <div className="flex items-center gap-1.5">
+            <h3 className="truncate font-semibold text-charcoal">{musician.name}</h3>
+            {musician.notes?.trim() ? (
+              <span
+                className="shrink-0 text-amber-600"
+                title={musician.notes}
+                aria-label="Has notes"
+              >
+                <NoteIcon className="h-3.5 w-3.5" />
+              </span>
+            ) : null}
+          </div>
           <p className="truncate text-xs text-slate-500">{musician.email}</p>
           {memberOf.length > 0 ? (
             <ul className="mt-1 space-y-0.5 text-xs text-slate-700">
@@ -167,7 +188,7 @@ export function MusicianCard({ musician, instruments, groups, expanded, onToggle
               />
             )}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="label" htmlFor={`double-${musician.id}`}>
                 Willing to double
@@ -206,6 +227,37 @@ export function MusicianCard({ musician, instruments, groups, expanded, onToggle
                 ))}
               </select>
             </div>
+            <div>
+              <label className="label" htmlFor={`difficulty-${musician.id}`}>
+                Difficulty preference
+              </label>
+              <select
+                id={`difficulty-${musician.id}`}
+                className="input"
+                value={draft.difficultyPreference ?? ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, difficultyPreference: e.target.value || null }))
+                }
+              >
+                <option value="">Not specified</option>
+                {difficulties.map((level) => (
+                  <option key={level} value={level}>
+                    {difficultyLabel[level] ?? level}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="label" htmlFor={`notes-${musician.id}`}>
+              Notes
+            </label>
+            <textarea
+              id={`notes-${musician.id}`}
+              className="input min-h-20"
+              value={draft.notes}
+              onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+            />
           </div>
           <div className="flex items-center gap-3">
             <button className="btn-primary" type="submit" disabled={save.isPending || missingRanking || nothingRanked}>

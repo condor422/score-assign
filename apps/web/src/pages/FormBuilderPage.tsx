@@ -53,7 +53,7 @@ const fieldTypeLabels: Record<PublicFormField['type'], string> = {
 };
 
 const allFieldTypes = Object.keys(fieldTypeLabels) as PublicFormField['type'][];
-const REQUIRED_ROLES = new Set(['name', 'email', 'instruments']);
+const REQUIRED_ROLES = new Set(['name', 'email', 'instruments', 'printed_part']);
 const OPTIONAL_ROLES = ['phone', 'doubling', 'experience', 'difficulty', 'notes', 'groups'] as const;
 
 function isRequiredRole(role: string | null): boolean {

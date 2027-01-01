@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { GroupPicker } from '../components/GroupPicker';
 import { ProgramSettings } from '../components/ProgramSettings';
-import { LibraryPicker } from '../components/LibraryPicker';
 import { SongCard } from '../components/SongCard';
 import { useCurrentProgram } from '../lib/program';
-import type { Board, BoardPart, Group, Instrument, Song } from '../lib/types';
+import type { Board, BoardPart, Group, Instrument, LibrarySong, Song } from '../lib/types';
 
 type Difficulty = BoardPart['difficulty'];
 
 export function ProgramPage(): JSX.Element {
   const queryClient = useQueryClient();
   const [songTitle, setSongTitle] = useState('');
+  const [debouncedTitle, setDebouncedTitle] = useState('');
+  const [comboOpen, setComboOpen] = useState(false);
+  const [selectedLibrarySong, setSelectedLibrarySong] = useState<LibrarySong | null>(null);
   const [composer, setComposer] = useState('');
   const [songGroupIds, setSongGroupIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [expandedSongId, setExpandedSongId] = useState<string | null>(null);
+  const comboRef = useRef<HTMLDivElement>(null);
   const [partForm, setPartForm] = useState({
     songId: '',
     instrumentId: '',
@@ -45,6 +48,37 @@ export function ProgramPage(): JSX.Element {
     enabled: Boolean(seasonId),
   });
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedTitle(songTitle.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [songTitle]);
+
+  useEffect(() => {
+    function handleOutside(event: MouseEvent): void {
+      if (comboRef.current && !comboRef.current.contains(event.target as Node)) {
+        setComboOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const librarySearch = useQuery({
+    queryKey: ['library-songs', 'search', debouncedTitle],
+    queryFn: () =>
+      api<LibrarySong[]>(
+        debouncedTitle
+          ? `/library/songs?search=${encodeURIComponent(debouncedTitle)}`
+          : '/library/songs',
+      ),
+    enabled: Boolean(seasonId) && (comboOpen || debouncedTitle.length > 0),
+  });
+
+  const existingLibraryIds = useMemo(
+    () => new Set((songs.data ?? []).map((s) => s.librarySongId).filter(Boolean)),
+    [songs.data],
+  );
+
   // A song picked before switching programs or removing it would create parts
   // that no program shows, so drop a selection that is no longer listed.
   useEffect(() => {
@@ -71,21 +105,41 @@ export function ProgramPage(): JSX.Element {
     setError(caught instanceof ApiError ? caught.message : 'Something went wrong');
 
   const addSong = useMutation({
-    mutationFn: () =>
-      api<{ id: string }>(`/seasons/${seasonId}/songs`, {
+    mutationFn: async () => {
+      const groupIds = songGroupIds.filter((id) => program?.groupIds.includes(id));
+      if (selectedLibrarySong) {
+        const trimmedComposer = composer.trim();
+        const composerChanged = trimmedComposer !== (selectedLibrarySong.composer ?? '');
+        return api<{ id: string }>(`/seasons/${seasonId}/songs`, {
+          method: 'POST',
+          body: {
+            librarySongId: selectedLibrarySong.id,
+            groupIds,
+            ...(composerChanged ? { composer: trimmedComposer || null } : {}),
+          },
+        });
+      }
+      return api<{ id: string }>(`/seasons/${seasonId}/songs`, {
         method: 'POST',
         body: {
           title: songTitle,
           ...(composer ? { composer } : {}),
-          groupIds: songGroupIds.filter((id) => program?.groupIds.includes(id)),
+          groupIds,
         },
-      }),
-    onSuccess: () => {
+      });
+    },
+    onSuccess: (created) => {
       setSongTitle('');
+      setDebouncedTitle('');
+      setSelectedLibrarySong(null);
+      setComboOpen(false);
       setComposer('');
       setSongGroupIds([]);
       setError(null);
+      setExpandedSongId(created.id);
       void queryClient.invalidateQueries({ queryKey: ['songs', seasonId] });
+      void queryClient.invalidateQueries({ queryKey: ['library-songs'] });
+      refreshParts();
     },
     onError: fail,
   });
@@ -144,15 +198,6 @@ export function ProgramPage(): JSX.Element {
         <div className="card text-sm text-slate-500">Create a program to start adding songs.</div>
       ) : (
       <>
-      <LibraryPicker
-        programId={program.id}
-        songs={songs.data ?? []}
-        groups={programGroups}
-        onAdded={(songId) => {
-          setExpandedSongId(songId);
-          refreshParts();
-        }}
-      />
       <div className="grid gap-4 md:grid-cols-2">
         <form
           className="card space-y-3"
@@ -162,17 +207,79 @@ export function ProgramPage(): JSX.Element {
           }}
         >
           <h2 className="text-sm font-semibold">Add a song</h2>
-          <div>
+          <div ref={comboRef} className="relative">
             <label className="label" htmlFor="song-title">
               Title
             </label>
             <input
               id="song-title"
               className="input"
+              role="combobox"
+              aria-expanded={comboOpen}
+              aria-autocomplete="list"
+              autoComplete="off"
+              placeholder="Search your library or type a new title"
               value={songTitle}
-              onChange={(e) => setSongTitle(e.target.value)}
+              onFocus={() => setComboOpen(true)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSongTitle(next);
+                setComboOpen(true);
+                if (selectedLibrarySong && next !== selectedLibrarySong.title) {
+                  setSelectedLibrarySong(null);
+                }
+              }}
               required
             />
+            {comboOpen && (librarySearch.data?.length ?? 0) > 0 ? (
+              <ul
+                role="listbox"
+                className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+              >
+                {librarySearch.data!.map((entry) => {
+                  const inProgram = existingLibraryIds.has(entry.id);
+                  return (
+                    <li key={entry.id} role="option" aria-selected={selectedLibrarySong?.id === entry.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-100"
+                        onClick={() => {
+                          setSongTitle(entry.title);
+                          setComposer(entry.composer ?? '');
+                          setSelectedLibrarySong(entry);
+                          setComboOpen(false);
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-900">{entry.title}</div>
+                          <div className="truncate text-xs text-slate-500">
+                            {entry.composer ? `${entry.composer} · ` : ''}
+                            {entry.parts.length === 0
+                              ? 'No saved parts'
+                              : `${entry.parts.length} part${entry.parts.length === 1 ? '' : 's'}`}
+                          </div>
+                        </div>
+                        {inProgram ? (
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            In program
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {selectedLibrarySong ? (
+              <p className="hint mt-1">
+                {selectedLibrarySong.parts.length > 0
+                  ? `From library — ${selectedLibrarySong.parts.length} saved part${selectedLibrarySong.parts.length === 1 ? '' : 's'} will be copied.`
+                  : 'From library — this song has no saved parts yet; you can add parts after adding it.'}
+                {existingLibraryIds.has(selectedLibrarySong.id)
+                  ? ' (Already in this program.)'
+                  : ''}
+              </p>
+            ) : null}
           </div>
           <div>
             <label className="label" htmlFor="composer">

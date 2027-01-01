@@ -7,6 +7,7 @@ import {
   formStatuses,
   responseStatuses,
   type Difficulty,
+  type DoublingSplitEntry,
   type ExperienceLevel,
   type FieldRole,
   type FieldType,
@@ -145,9 +146,11 @@ export interface IntakeResponseDoc {
     instruments: InstrumentPreference[];
     groupPreferences?: GroupPreferenceDoc[];
     willingToDouble: boolean | null;
+    doublingSplit?: DoublingSplitEntry[];
     experienceLevel: ExperienceLevel | null;
     difficultyPreference: Difficulty | null;
     notes: string | null;
+    needsPrintedPart: boolean | null;
     /** Set only when the form asked for groups. */
     groupIds?: Types.ObjectId[];
   };
@@ -162,6 +165,14 @@ const instrumentPreferenceSubSchema = new Schema<InstrumentPreference>(
   {
     instrumentId: { type: String, required: true },
     rank: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
+const doublingSplitSubSchema = new Schema<DoublingSplitEntry>(
+  {
+    instrumentId: { type: String, required: true },
+    percent: { type: Number, required: true },
   },
   { _id: false },
 );
@@ -192,9 +203,11 @@ const intakeResponseSchema = new Schema<IntakeResponseDoc>({
     instruments: { type: [instrumentPreferenceSubSchema], default: [] },
     groupPreferences: { type: [groupPreferenceSubSchema], default: undefined },
     willingToDouble: { type: Boolean, default: null },
+    doublingSplit: { type: [doublingSplitSubSchema], default: undefined },
     experienceLevel: { type: String, enum: experienceLevels, default: null },
     difficultyPreference: { type: String, enum: difficulties, default: null },
     notes: { type: String, default: null },
+    needsPrintedPart: { type: Boolean, default: null },
     groupIds: { type: [Schema.Types.ObjectId], default: undefined },
   },
   musicianId: { type: Schema.Types.ObjectId, default: null },
@@ -216,8 +229,11 @@ export interface MusicianDoc {
   /** The musician's ranking within each group they play in. */
   groupPreferences: GroupPreferenceDoc[];
   willingToDouble: boolean | null;
+  doublingSplit: DoublingSplitEntry[];
   experienceLevel: ExperienceLevel | null;
   difficultyPreference: Difficulty | null;
+  notes: string | null;
+  needsPrintedPart: boolean | null;
   maxAssignments: number | null;
   active: boolean;
   groupIds: Types.ObjectId[];
@@ -234,8 +250,11 @@ const musicianSchema = new Schema<MusicianDoc>(
     instruments: { type: [instrumentPreferenceSubSchema], default: [] },
     groupPreferences: { type: [groupPreferenceSubSchema], default: [] },
     willingToDouble: { type: Boolean, default: null },
+    doublingSplit: { type: [doublingSplitSubSchema], default: [] },
     experienceLevel: { type: String, enum: experienceLevels, default: null },
     difficultyPreference: { type: String, enum: difficulties, default: null },
+    notes: { type: String, default: null },
+    needsPrintedPart: { type: Boolean, default: null },
     maxAssignments: { type: Number, default: null },
     active: { type: Boolean, default: true },
     groupIds: { type: [Schema.Types.ObjectId], default: [] },

@@ -8,7 +8,7 @@ import {
   slugSchema,
   tenantRoleSchema,
 } from './domain.js';
-import { instrumentPreferenceSchema } from './intake.js';
+import { doublingSplitSchema, instrumentPreferenceSchema } from './intake.js';
 
 const passwordSchema = z
   .string()
@@ -109,6 +109,7 @@ export const songSchema = z.object({
 /** Adds a workspace library song to a program, copying its parts. */
 export const songFromLibrarySchema = z.object({
   librarySongId: z.string().min(1),
+  composer: z.string().max(200).nullable().optional(),
   order: z.number().int().min(0).optional(),
   groupIds: groupIdsSchema.optional(),
 });
@@ -197,8 +198,11 @@ export const musicianSchema = z.object({
   instruments: z.array(instrumentPreferenceSchema).default([]),
   groupPreferences: z.array(groupPreferenceSchema).max(50).optional(),
   willingToDouble: z.boolean().nullable().default(null),
+  doublingSplit: doublingSplitSchema.optional(),
   experienceLevel: experienceLevelSchema.nullable().default(null),
   difficultyPreference: difficultySchema.nullable().default(null),
+  notes: z.string().max(4000).nullable().optional(),
+  needsPrintedPart: z.boolean().nullable().optional(),
   maxAssignments: z.number().int().min(1).max(50).nullable().default(null),
   active: z.boolean().default(true),
   groupIds: groupIdsSchema.optional(),
@@ -212,6 +216,7 @@ export const runAssignmentSchema = z.object({
       experienceFit: z.number().min(0).max(1000).optional(),
       load: z.number().min(0).max(1000).optional(),
       secondInstrument: z.number().min(0).max(1000).optional(),
+      doublingSplit: z.number().min(0).max(1000).optional(),
     })
     .optional(),
   defaultMaxAssignments: z.number().int().min(1).max(50).optional(),

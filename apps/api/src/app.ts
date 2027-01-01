@@ -11,6 +11,7 @@ import { catalogRouter } from './routes/catalog.js';
 import { formsRouter } from './routes/forms.js';
 import { publicIntakeRouter } from './routes/intake.js';
 import { assignmentsRouter } from './routes/assignments.js';
+import { exportsRouter } from './routes/exports.js';
 import { libraryRouter } from './routes/library.js';
 import { billingRouter } from './routes/billing.js';
 import { adminRouter } from './routes/admin.js';
@@ -55,6 +56,7 @@ export function createApp(): Express {
   app.use('/api/v1/forms', formsRouter);
   app.use('/api/v1', catalogRouter);
   app.use('/api/v1', assignmentsRouter);
+  app.use('/api/v1', exportsRouter);
   app.use('/api/v1', libraryRouter);
   app.use('/api/v1/billing', billingRouter);
   app.use('/api/v1/team', teamRouter);

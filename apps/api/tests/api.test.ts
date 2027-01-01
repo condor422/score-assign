@@ -266,6 +266,7 @@ describe('public intake', () => {
           doubling: 'yes',
           experience: 'advanced',
           difficulty: 'challenging',
+          printed_part: 'no',
         },
       })
       .expect(201);
@@ -308,6 +309,7 @@ describe('public intake', () => {
             doubling: 'yes',
             experience: 'advanced',
             difficulty: 'challenging',
+            printed_part: 'no',
           },
         });
 
@@ -325,6 +327,7 @@ describe('public intake', () => {
           doubling: 'yes',
           experience: 'advanced',
           difficulty: 'challenging',
+          printed_part: 'no',
         },
       })
       .expect(201);
@@ -465,6 +468,7 @@ describe('public intake', () => {
           instruments: [flute.id],
           experience: 'advanced',
           difficulty: 'moderate',
+          printed_part: 'no',
         },
       })
       .expect(201);
@@ -487,6 +491,7 @@ describe('public intake', () => {
             instruments: [flute.id],
             experience: 'advanced',
             difficulty: 'moderate',
+            printed_part: 'no',
           },
         })
         .expect(201),
@@ -2285,5 +2290,312 @@ describe('platform admin routes', () => {
       .set(auth(admin))
       .send({ status: 'suspended' })
       .expect(400);
+  });
+});
+
+describe('workstreams A–E API endpoints', () => {
+  it('validates doublingSplit sum=100, persists printed_part + notes, enforces printed_part on form update, and migrates old forms', async () => {
+    const session = await signup('ws-intake', 'WS Intake Choir');
+    const forms = await request(app).get('/api/v1/forms').set(auth(session)).expect(200);
+    const formId = forms.body[0].id;
+    const formDetail = await request(app).get(`/api/v1/forms/${formId}`).set(auth(session)).expect(200);
+
+    // Default form has instruments above doubling and includes printed_part.
+    const fields = formDetail.body.fields as { key: string; role: string | null; order: number; enabled: boolean; required: boolean }[];
+    const instField = fields.find((f) => f.role === 'instruments')!;
+    const dblField = fields.find((f) => f.role === 'doubling')!;
+    const printedField = fields.find((f) => f.role === 'printed_part')!;
+    expect(instField.order).toBeLessThan(dblField.order);
+    expect(printedField).toBeDefined();
+    expect(printedField.required).toBe(true);
+
+    // Cannot disable or remove printed_part role on form update.
+    await request(app)
+      .put(`/api/v1/forms/${formId}`)
+      .set(auth(session))
+      .send({
+        title: formDetail.body.title,
+        slug: formDetail.body.slug,
+        status: 'open',
+        fields: fields.map((f) => (f.role === 'printed_part' ? { ...f, enabled: false } : f)),
+      })
+      .expect(400);
+
+    // Can toggle printed_part required flag and open the form.
+    await request(app)
+      .put(`/api/v1/forms/${formId}`)
+      .set(auth(session))
+      .send({
+        title: formDetail.body.title,
+        slug: formDetail.body.slug,
+        status: 'open',
+        fields: fields.map((f) => (f.role === 'printed_part' ? { ...f, required: true } : f)),
+      })
+      .expect(200);
+
+    const publicForm = await request(app)
+      .get('/api/v1/public/forms/registration')
+      .set('x-tenant-slug', 'ws-intake')
+      .expect(200);
+    const flute = publicForm.body.instruments.find((i: { name: string }) => i.name === 'C Flute');
+    const picc = publicForm.body.instruments.find((i: { name: string }) => i.name === 'Piccolo');
+
+    // Doubling split summing to != 100 is rejected.
+    await request(app)
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'ws-intake')
+      .send({
+        answers: {
+          name: 'Bad Split',
+          email: 'badsplit@example.org',
+          phone: '555-0100',
+          member_status: 'yes',
+          rehearsal_attendance: 'yes',
+          instruments: [flute.id, picc.id],
+          doubling: 'yes',
+          doublingSplit: [
+            { instrumentId: flute.id, percent: 60 },
+            { instrumentId: picc.id, percent: 30 },
+          ],
+          experience: 'intermediate_advanced',
+          difficulty: 'moderate',
+          printed_part: 'yes',
+        },
+      })
+      .expect(400);
+
+    // Valid doubling split summing to 100 + printed_part=yes + notes persists to musician.
+    await request(app)
+      .post('/api/v1/public/forms/registration/responses')
+      .set('x-tenant-slug', 'ws-intake')
+      .send({
+        answers: {
+          name: 'Good Split',
+          email: 'goodsplit@example.org',
+          phone: '555-0101',
+          member_status: 'yes',
+          rehearsal_attendance: 'yes',
+          instruments: [flute.id, picc.id],
+          doubling: 'yes',
+          doublingSplit: [
+            { instrumentId: flute.id, percent: 70 },
+            { instrumentId: picc.id, percent: 30 },
+          ],
+          experience: 'intermediate_advanced',
+          difficulty: 'moderate',
+          notes: 'Prefers lower stand',
+          printed_part: 'yes',
+        },
+      })
+      .expect(201);
+
+    const musicians = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    expect(musicians.body[0].doublingSplit).toEqual([
+      { instrumentId: flute.id, percent: 70 },
+      { instrumentId: picc.id, percent: 30 },
+    ]);
+    expect(musicians.body[0].experienceLevel).toBe('intermediate_advanced');
+    expect(musicians.body[0].notes).toBe('Prefers lower stand');
+    expect(musicians.body[0].needsPrintedPart).toBe(true);
+
+    // PUT /musicians/:id updates notes and difficultyPreference.
+    await request(app)
+      .put(`/api/v1/musicians/${musicians.body[0].id}`)
+      .set(auth(session))
+      .send({
+        name: 'Good Split',
+        email: 'goodsplit@example.org',
+        instruments: musicians.body[0].instruments,
+        willingToDouble: true,
+        experienceLevel: 'intermediate_advanced',
+        difficultyPreference: 'challenging',
+        notes: 'Updated director note',
+        maxAssignments: null,
+        active: true,
+      })
+      .expect(200);
+    const afterPut = await request(app).get('/api/v1/musicians').set(auth(session)).expect(200);
+    expect(afterPut.body[0].notes).toBe('Updated director note');
+    expect(afterPut.body[0].difficultyPreference).toBe('challenging');
+
+    // Startup migration restores missing printed_part, swaps doubling/instruments order, and adds intermediate_advanced.
+    const { getBaseConnection } = await import('../src/db/connection.js');
+    const { platformModels } = await import('../src/models/platform.js');
+    const { getTenantModels } = await import('../src/db/tenantRegistry.js');
+    const { migrateIntakeForms } = await import('../src/services/preferences.js');
+    const tenant = await platformModels(getBaseConnection()).Tenant.findOne({ slug: 'ws-intake' });
+    const db = getTenantModels(tenant!.dbName);
+    await db.IntakeForm.updateOne(
+      { _id: formId },
+      {
+        $set: {
+          fields: fields
+            .filter((f) => f.role !== 'printed_part')
+            .map((f) => {
+              if (f.role === 'instruments') return { ...f, order: 7 };
+              if (f.role === 'doubling') return { ...f, order: 5 };
+              return f;
+            }),
+        },
+      },
+    );
+    await migrateIntakeForms(db);
+    const migrated = await db.IntakeForm.findById(formId).lean();
+    const migratedPrinted = migrated!.fields.find((f) => f.role === 'printed_part');
+    const migratedInst = migrated!.fields.find((f) => f.role === 'instruments');
+    const migratedDbl = migrated!.fields.find((f) => f.role === 'doubling');
+    expect(migratedPrinted).toBeDefined();
+    expect(migratedPrinted!.enabled).toBe(true);
+    expect(migratedInst!.order).toBeLessThan(migratedDbl!.order);
+  });
+
+  it('supports library song search, per-song bulk lock/unlock, and printed-parts CSV + ZIP exports with missing-file manifest', async () => {
+    const session = await signup('ws-exports', 'WS Exports Choir');
+    const [seasonsRes, instrumentsRes] = await Promise.all([
+      request(app).get('/api/v1/seasons').set(auth(session)).expect(200),
+      request(app).get('/api/v1/instruments').set(auth(session)).expect(200),
+    ]);
+    const seasonId = seasonsRes.body[0].id;
+    const flute = instrumentsRes.body.find((i: { name: string }) => i.name === 'C Flute');
+    const picc = instrumentsRes.body.find((i: { name: string }) => i.name === 'Piccolo');
+
+    // Create two songs (each auto-creates a LibrarySong).
+    const song1 = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs`)
+      .set(auth(session))
+      .send({ title: 'Syrinx, Suite', composer: 'Debussy' })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs`)
+      .set(auth(session))
+      .send({ title: 'Alla Breve', composer: 'Bach' })
+      .expect(201);
+
+    // Search library songs by title substring (case-insensitive).
+    const searchRes = await request(app)
+      .get('/api/v1/library/songs?search=syrinx')
+      .set(auth(session))
+      .expect(200);
+    expect(searchRes.body).toHaveLength(1);
+    expect(searchRes.body[0].title).toBe('Syrinx, Suite');
+    const librarySongId = searchRes.body[0].id as string;
+
+    // Add two parts to song1: C Flute 1st and Piccolo 1st.
+    const partFlute = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song1.body.id, instrumentId: flute.id, partNumber: 1, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+      .expect(201);
+    const partPicc = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/parts`)
+      .set(auth(session))
+      .send({ songId: song1.body.id, instrumentId: picc.id, partNumber: 1, difficulty: 'easier', minPlayers: 1, maxPlayers: 1 })
+      .expect(201);
+
+    // Upload a PDF for C Flute 1st only (leave Piccolo 1st missing).
+    const fakePdf = Buffer.from('%PDF-1.4\n%test\n%%EOF\n');
+    await request(app)
+      .post(`/api/v1/library/songs/${librarySongId}/files?instrumentId=${flute.id}&partNumber=1`)
+      .set(auth(session))
+      .attach('file', fakePdf, { filename: 'syrinx-flute-1.pdf', contentType: 'application/pdf' })
+      .expect(201);
+
+    // Create two musicians: Alice needs printed parts, Bob does not.
+    const alice = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Alice, Print',
+        email: 'alice@example.org',
+        instruments: [
+          { instrumentId: flute.id, rank: 1 },
+          { instrumentId: picc.id, rank: 2 },
+        ],
+        willingToDouble: true,
+        needsPrintedPart: true,
+      })
+      .expect(201);
+    const bob = await request(app)
+      .post('/api/v1/musicians')
+      .set(auth(session))
+      .send({
+        name: 'Bob Digital',
+        email: 'bob@example.org',
+        instruments: [{ instrumentId: flute.id, rank: 1 }],
+        needsPrintedPart: false,
+      })
+      .expect(201);
+
+    // Place Alice on both parts, Bob on C Flute 1st.
+    await request(app)
+      .post(`/api/v1/seasons/${seasonId}/assignments`)
+      .set(auth(session))
+      .send({ partId: partFlute.body.id, musicianId: alice.body.id })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${seasonId}/assignments`)
+      .set(auth(session))
+      .send({ partId: partPicc.body.id, musicianId: alice.body.id })
+      .expect(201);
+    await request(app)
+      .post(`/api/v1/seasons/${seasonId}/assignments`)
+      .set(auth(session))
+      .send({ partId: partFlute.body.id, musicianId: bob.body.id })
+      .expect(201);
+
+    // Bulk lock all assignments for song1.
+    const lockRes = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs/${song1.body.id}/lock`)
+      .set(auth(session))
+      .send({ locked: true })
+      .expect(200);
+    expect(lockRes.body).toEqual({ updated: 3, locked: true });
+
+    const boardLocked = await request(app)
+      .get(`/api/v1/seasons/${seasonId}/board`)
+      .set(auth(session))
+      .expect(200);
+    const lockedFlags = boardLocked.body.parts.flatMap((p: { assignments: { locked: boolean }[] }) =>
+      p.assignments.map((a) => a.locked),
+    );
+    expect(lockedFlags).toEqual([true, true, true]);
+
+    // Bulk unlock all assignments for song1.
+    const unlockRes = await request(app)
+      .post(`/api/v1/seasons/${seasonId}/songs/${song1.body.id}/lock`)
+      .set(auth(session))
+      .send({ locked: false })
+      .expect(200);
+    expect(unlockRes.body).toEqual({ updated: 3, locked: false });
+
+    // CSV export includes Alice (properly CSV-escaped) and excludes Bob.
+    const csvRes = await request(app)
+      .get(`/api/v1/seasons/${seasonId}/printed-parts.csv`)
+      .set(auth(session))
+      .expect(200);
+    expect(csvRes.headers['content-type']).toContain('text/csv');
+    expect(csvRes.text).toContain('"Alice, Print"');
+    expect(csvRes.text).toContain('"Syrinx, Suite"');
+    expect(csvRes.text).not.toContain('Bob Digital');
+
+    // ZIP export succeeds despite missing Piccolo PDF, contains PDF + manifest.csv with missing flag.
+    const zipRes = await request(app)
+      .get(`/api/v1/seasons/${seasonId}/printed-parts.zip`)
+      .set(auth(session))
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(zipRes.headers['content-type']).toContain('application/zip');
+    const buf = zipRes.body as Buffer;
+    // ZIP magic bytes PK\x03\x04
+    expect(buf.subarray(0, 4).toString('binary')).toBe('PK\x03\x04');
+    // Filename entries appear in the ZIP central directory.
+    const zipText = buf.toString('latin1');
+    expect(zipText).toContain('manifest.csv');
+    expect(zipText).toContain('syrinx-flute-1.pdf');
   });
 });

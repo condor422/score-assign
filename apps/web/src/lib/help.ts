@@ -75,7 +75,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'Songs',
         body: [
-          'Add each song with "Add a song". Under "Played by", choose the groups that play it — for a combined piece, pick several. "All groups" means every group performing in the program.',
+          'Type into the Title field under "Add a song" to search your library as you type. Picking a song from the list fills in its composer (still editable) and copies its saved parts into the program. Songs already in the program are marked.',
+          'Typing a title that is not in the library creates a new song and adds it to your library automatically. Under "Played by", choose the groups that play it — "All groups" means every group performing in the program.',
           'Only musicians in a song\u2019s groups are chosen for it when parts are assigned.',
         ],
       },
@@ -118,7 +119,9 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       {
         heading: 'Doubling and experience',
         body: [
-          'Doubling shows whether the musician is willing to play more than one instrument in a program. Experience comes from the intake form.',
+          'Doubling shows whether the musician is willing to play more than one instrument in a program, along with their preferred percentage split across instruments if they gave one on the intake form.',
+          'Experience levels run from Intermediate through Intermediate to Advanced, Advanced, Collegiate and Graduate / professional.',
+          'Expand a musician\u2019s card to edit their difficulty preference and notes. A notes icon appears on the collapsed card whenever notes are present.',
         ],
       },
     ],
@@ -131,7 +134,8 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Assign parts now',
         body: [
           'Nothing is assigned until you press "Assign parts now". It fills every part in the selected program from the musicians in each song\u2019s groups.',
-          'It spreads parts evenly, fills instruments with the fewest capable players first, and respects each musician\u2019s instrument order, doubling choice and limits.',
+          'It spreads parts evenly, fills instruments with the fewest capable players first, and respects each musician\u2019s instrument order, doubling choice and limits. When a doubler gives a percentage split, it steers their parts toward that mix.',
+          'The engine never seats a musician on a part harder than their stated experience (musicians with no experience listed can play any part), and never puts one musician on two parts of the same instrument in the same song (different instruments in the same song are fine for doublers).',
           'Workload is balanced separately in each group. A musician in both the Monday and Wednesday groups gets a fair share of Monday parts and a fair share of Wednesday parts, and their max-parts limit applies to each group. A song shared by several groups is filled once from all their members.',
           'Running it again keeps locked assignments and redoes the rest.',
         ],
@@ -149,7 +153,15 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Adjusting by hand',
         body: [
           'Drag a musician from the pinned roster onto any part in an open song panel to add them, drag between parts to move them, or drop a card back onto the roster to remove it. Open a song panel before dropping a musician into it.',
-          'You will see a warning if a move breaks a rule, such as the musician not playing that instrument or not being in the song\u2019s groups. Lock an assignment to keep it through later runs.',
+          'You will see a warning if a move breaks a rule — such as a part above the musician\u2019s stated experience, a second part on the same instrument in the same song, an unranked instrument, or a different group — but manual moves are always allowed.',
+          'Lock an individual card to keep it through later runs, or use "Lock all" / "Unlock all" in a song\u2019s header to toggle every assignment in that song at once. Unlocking a song with locked parts asks you to confirm first.',
+        ],
+      },
+      {
+        heading: 'Printed parts',
+        body: [
+          'Use "Export Printed Parts List" to download what you need for musicians who answered "Yes" to needing a printed part provided.',
+          'Choose CSV for a spreadsheet of musician names and part names, or ZIP for a bundle of the needed part PDFs plus a manifest CSV that flags any part with no uploaded PDF.',
         ],
       },
       {
@@ -175,6 +187,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'Edit a question\u2019s wording and help text in place, mark it required, and use the arrows to reorder.',
           'Questions with a blue tag feed the assignment engine (for example, the instrument ranking), so keep them on the form.',
+          'The built-in "Do you need a printed part provided?" question always appears on the form (required by default, answer defaults to No). You can toggle whether it is required, but it cannot be removed or disabled; answers feed the printed-parts export on the Assignments page.',
         ],
       },
       {
@@ -279,6 +292,18 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         heading: 'Instruments',
         body: [
           'Choose every instrument you can play, then drag them by the handle into order with your favourite first.',
+        ],
+      },
+      {
+        heading: 'Doubling percentages',
+        body: [
+          'If you rank more than one instrument and choose "Yes" for doubling, percentage boxes appear so you can indicate how you would like your parts split across those instruments. The last instrument adjusts automatically so the total stays at 100%.',
+        ],
+      },
+      {
+        heading: 'Printed parts',
+        body: [
+          'Choose "Yes" on the printed-part question if you need the ensemble to provide paper copies of your parts (it defaults to "No").',
         ],
       },
       {

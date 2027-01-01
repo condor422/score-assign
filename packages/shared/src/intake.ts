@@ -40,6 +40,7 @@ export const fieldRoles = [
   'difficulty',
   'notes',
   'groups',
+  'printed_part',
 ] as const;
 export const fieldRoleSchema = z.enum(fieldRoles);
 export type FieldRole = z.infer<typeof fieldRoleSchema>;
@@ -90,6 +91,15 @@ export const instrumentPreferenceSchema = z.object({
 });
 export type InstrumentPreference = z.infer<typeof instrumentPreferenceSchema>;
 
+/** Target percentage share for one instrument when a musician doubles. */
+export const doublingSplitEntrySchema = z.object({
+  instrumentId: z.string().min(1),
+  percent: z.number().int().min(0).max(100),
+});
+export const doublingSplitSchema = z.array(doublingSplitEntrySchema);
+export type DoublingSplitEntry = z.infer<typeof doublingSplitEntrySchema>;
+export type DoublingSplit = z.infer<typeof doublingSplitSchema>;
+
 /**
  * One ranking from several per-group rankings: each group's choices in group
  * order, first appearance wins. Used where a single ranking is still needed.
@@ -133,9 +143,11 @@ export const normalizedResponseSchema = z.object({
     .array(z.object({ groupId: z.string().min(1), instruments: z.array(instrumentPreferenceSchema).min(1) }))
     .optional(),
   willingToDouble: z.boolean().nullable().default(null),
+  doublingSplit: doublingSplitSchema.optional(),
   experienceLevel: experienceLevelSchema.nullable().default(null),
   difficultyPreference: difficultySchema.nullable().default(null),
   notes: z.string().max(4000).optional(),
+  needsPrintedPart: z.boolean().nullable().default(null),
 });
 export type NormalizedResponse = z.infer<typeof normalizedResponseSchema>;
 

@@ -103,6 +103,7 @@ const fields: FormField[] = [
     enabled: true,
     options: [
       { value: 'intermediate', label: 'Intermediate' },
+      { value: 'intermediate_advanced', label: 'Intermediate to Advanced' },
       { value: 'advanced', label: 'Advanced' },
       {
         value: 'collegiate',
@@ -136,6 +137,19 @@ const fields: FormField[] = [
     enabled: true,
     options: [],
     order: 9,
+  },
+  {
+    key: 'printed_part',
+    label: 'Do you need a printed part provided?',
+    type: 'boolean',
+    role: 'printed_part',
+    required: true,
+    enabled: true,
+    options: [
+      { value: 'yes', label: 'Yes' },
+      { value: 'no', label: 'No' },
+    ],
+    order: 10,
   },
 ];
 
