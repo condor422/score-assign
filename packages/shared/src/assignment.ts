@@ -374,52 +374,67 @@ export function runAssignment(
     return count;
   };
 
-  // Scarcity first: a part only three people can play must be filled before
-  // those three get consumed by parts everyone can cover.
+  // Tiebreaker order for parts with equal live scarcity.
   const orderedParts = [...parts].sort((a, b) => {
-    const scarcity = candidateCount(a) - candidateCount(b);
-    if (scarcity !== 0) return scarcity;
     if (a.difficulty !== b.difficulty) {
       return difficultyRank[b.difficulty] - difficultyRank[a.difficulty];
     }
-    return a.order - b.order || a.partNumber - b.partNumber;
+    return a.order - b.order || a.partNumber - b.partNumber || a.id.localeCompare(b.id);
   });
 
+  // Dynamic scarcity: always fill the open part with the fewest currently
+  // eligible musicians so assigning a player in a song does not starve another
+  // part in the same song that now has only one remaining candidate.
   const fillPass = (target: (part: EnginePart) => number): void => {
-    for (const part of orderedParts) {
-      while ((partLoad.get(part.id) ?? 0) < target(part)) {
-        let best: MusicianState | null = null;
-        let bestRank = Number.POSITIVE_INFINITY;
-        let bestScore = Number.NEGATIVE_INFINITY;
+    while (true) {
+      let chosenPart: EnginePart | null = null;
+      let fewestEligible = Number.POSITIVE_INFINITY;
+      for (const part of orderedParts) {
+        if ((partLoad.get(part.id) ?? 0) >= target(part)) continue;
+        let eligible = 0;
         for (const state of states.values()) {
-          if (!isEligible(state, part, defaultMax)) continue;
-          const rank = rankFor(state, part)!;
-          const score = scoreCandidate(state, part, weights);
-          // Contested slots go to higher instrument priority (lower rank), then score, then id.
-          if (
-            rank < bestRank ||
-            (rank === bestRank && score > bestScore) ||
-            (rank === bestRank &&
-              score === bestScore &&
-              best !== null &&
-              state.musician.id < best.musician.id)
-          ) {
-            best = state;
-            bestRank = rank;
-            bestScore = score;
-          }
+          if (isEligible(state, part, defaultMax)) eligible += 1;
         }
-        if (!best) break;
-        assignments.push({
-          partId: part.id,
-          musicianId: best.musician.id,
-          instrumentId: part.instrumentId,
-          locked: false,
-        });
-        holdPart(best, part);
-        best.instrumentsPlayed.add(part.instrumentId);
-        partLoad.set(part.id, (partLoad.get(part.id) ?? 0) + 1);
+        if (eligible === 0) continue;
+        if (eligible < fewestEligible) {
+          chosenPart = part;
+          fewestEligible = eligible;
+          if (eligible === 1) break;
+        }
       }
+      if (!chosenPart) break;
+
+      let best: MusicianState | null = null;
+      let bestRank = Number.POSITIVE_INFINITY;
+      let bestScore = Number.NEGATIVE_INFINITY;
+      for (const state of states.values()) {
+        if (!isEligible(state, chosenPart, defaultMax)) continue;
+        const rank = rankFor(state, chosenPart)!;
+        const score = scoreCandidate(state, chosenPart, weights);
+        // Contested slots go to higher instrument priority (lower rank), then score, then id.
+        if (
+          rank < bestRank ||
+          (rank === bestRank && score > bestScore) ||
+          (rank === bestRank &&
+            score === bestScore &&
+            best !== null &&
+            state.musician.id < best.musician.id)
+        ) {
+          best = state;
+          bestRank = rank;
+          bestScore = score;
+        }
+      }
+      if (!best) break;
+      assignments.push({
+        partId: chosenPart.id,
+        musicianId: best.musician.id,
+        instrumentId: chosenPart.instrumentId,
+        locked: false,
+      });
+      holdPart(best, chosenPart);
+      best.instrumentsPlayed.add(chosenPart.instrumentId);
+      partLoad.set(chosenPart.id, (partLoad.get(chosenPart.id) ?? 0) + 1);
     }
   };
 
