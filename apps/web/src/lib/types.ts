@@ -1,3 +1,5 @@
+import type { TenantRole } from '@score-assign/shared';
+
 /** Signup waits here until the emailed link or code is used. */
 export interface PendingSignupResponse {
   status: 'pending_verification';
@@ -11,7 +13,7 @@ export interface SessionResponse {
     id: string;
     name: string;
     email: string;
-    role: 'owner' | 'admin' | 'director' | 'viewer';
+    role: TenantRole;
     isPlatformAdmin: boolean;
   };
   tenant: {
@@ -30,7 +32,7 @@ export interface ProfileMembership {
   tenantId: string;
   slug: string;
   name: string;
-  role: 'owner' | 'admin' | 'director' | 'viewer';
+  role: TenantRole;
 }
 
 export interface ProfileSubscription {
@@ -48,7 +50,7 @@ export interface ProfileResponse {
     id: string;
     name: string;
     email: string;
-    role: 'owner' | 'admin' | 'director' | 'viewer';
+    role: TenantRole;
     isPlatformAdmin: boolean;
     emailVerifiedAt: string | null;
     lastLoginAt: string | null;
@@ -359,6 +361,27 @@ export interface AdminTenantDetail extends AdminTenantSummary {
     label: string | null;
     createdAt: string;
   }[];
+}
+
+export interface TenantMember {
+  id: string;
+  name: string;
+  email: string;
+  role: TenantRole;
+  isMusician?: boolean;
+}
+
+export interface PendingInvite {
+  id: string;
+  email: string;
+  role: TenantRole;
+  expiresAt?: string;
+}
+
+export interface TenantMembersResponse {
+  members: TenantMember[];
+  pendingInvites: PendingInvite[];
+  seats?: { used: number; limit: number };
 }
 
 export interface AdminDiscountCode {

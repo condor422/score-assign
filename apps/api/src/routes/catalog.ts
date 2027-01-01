@@ -15,7 +15,7 @@ import {
   songSchema,
   songUpdateSchema,
 } from '@score-assign/shared';
-import { requireAuth, requireRole, tenantContext } from '../middleware/context.js';
+import { requireAnyRole, requireAuth, requireRole, tenantContext } from '../middleware/context.js';
 import { asyncRoute, badRequest, conflict, notFound } from '../middleware/errors.js';
 import { assertCapacity, currentUsage, effectiveLimits } from '../middleware/entitlements.js';
 import { resolveGroupIds } from '../services/groups.js';
@@ -150,7 +150,7 @@ catalogRouter.get(
 
 catalogRouter.post(
   '/groups',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { name } = groupSchema.parse(req.body);
@@ -166,7 +166,7 @@ catalogRouter.post(
 
 catalogRouter.patch(
   '/groups/:groupId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { name } = groupSchema.parse(req.body);
@@ -184,7 +184,7 @@ catalogRouter.patch(
 /** Deleting a group removes it from every musician, program and song. */
 catalogRouter.delete(
   '/groups/:groupId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const group = await db.Group.findByIdAndDelete(req.params.groupId);
@@ -220,7 +220,7 @@ catalogRouter.get(
 
 catalogRouter.post(
   '/seasons',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = seasonSchema.parse(req.body);
@@ -237,7 +237,7 @@ catalogRouter.post(
 
 catalogRouter.patch(
   '/seasons/:seasonId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = seasonUpdateSchema.parse(req.body);
@@ -280,7 +280,7 @@ catalogRouter.get(
 
 catalogRouter.post(
   '/seasons/:seasonId/songs',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     // `librarySongId: null` means a plain new song, not a library copy.
@@ -372,7 +372,7 @@ catalogRouter.post(
  */
 catalogRouter.delete(
   '/seasons/:seasonId/songs/:songId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     if (!Types.ObjectId.isValid(req.params.songId!)) throw notFound('Song not found');
@@ -406,7 +406,7 @@ async function songGroupsWithin(
 
 catalogRouter.patch(
   '/songs/:songId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = songUpdateSchema.parse(req.body);
@@ -457,7 +457,7 @@ catalogRouter.get(
 
 catalogRouter.post(
   '/seasons/:seasonId/parts',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     const input = partSchema.parse(req.body);
@@ -485,7 +485,7 @@ catalogRouter.post(
 /** Creates parts 1..count for one instrument, how a score is normally entered. */
 catalogRouter.post(
   '/seasons/:seasonId/parts/bulk',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     const input = partsBulkSchema.parse(req.body);
@@ -525,7 +525,7 @@ catalogRouter.post(
 
 catalogRouter.patch(
   '/parts/:partId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const input = partUpdateSchema.parse(req.body);
@@ -586,7 +586,7 @@ catalogRouter.patch(
  */
 catalogRouter.put(
   '/songs/:songId/part-order',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { partIds } = partOrderSchema.parse(req.body);
@@ -621,7 +621,7 @@ catalogRouter.put(
 
 catalogRouter.delete(
   '/parts/:partId',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const part = await db.Part.findByIdAndDelete(req.params.partId);
@@ -675,7 +675,7 @@ catalogRouter.get(
 /** Manual entry for a musician who registered by phone or paper. */
 catalogRouter.post(
   '/musicians',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { tenant, db } = tenantContext(req);
     const { groupIds, groupPreferences, ...input } = musicianSchema.parse(req.body);
@@ -697,7 +697,7 @@ catalogRouter.post(
 
 catalogRouter.put(
   '/musicians/:id',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { groupIds, groupPreferences, ...input } = musicianSchema.parse(req.body);
@@ -732,7 +732,7 @@ catalogRouter.put(
 
 catalogRouter.put(
   '/musicians/:id/groups',
-  requireRole('director'),
+  requireAnyRole('owner', 'admin', 'director', 'assistant'),
   asyncRoute(async (req: Request, res) => {
     const { db } = tenantContext(req);
     const { groupIds } = musicianGroupsSchema.parse(req.body);

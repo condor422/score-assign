@@ -411,7 +411,9 @@ export function AssignmentBoardPage(): JSX.Element {
   });
 
   const { session } = useSession();
-  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
+  const isDirector = Boolean(
+    session?.user.role && ['owner', 'admin', 'director', 'assistant'].includes(session.user.role),
+  );
   const musicians = useQuery({
     queryKey: ['musicians', seasonId],
     queryFn: () => api<Musician[]>(seasonId ? `/musicians?seasonId=${seasonId}` : '/musicians'),

@@ -4,6 +4,7 @@ export type HelpTopic =
   | 'musicians'
   | 'assignments'
   | 'form'
+  | 'team'
   | 'billing'
   | 'profile'
   | 'sign-in'
@@ -30,7 +31,10 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
     sections: [
       {
         heading: 'Plan usage',
-        body: ['Shows how many songs, parts and musicians you are using against your plan limits.'],
+        body: [
+          'Shows how many songs, parts and musicians you are using against your plan limits.',
+          'Seat limits count workspace members who are also registered as musicians; staff-only accounts do not consume seats.',
+        ],
       },
       {
         heading: 'Intake form',
@@ -199,6 +203,43 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
       },
     ],
   },
+  team: {
+    title: 'Team',
+    summary: 'Invite staff, assign roles, and manage access to your workspace.',
+    sections: [
+      {
+        heading: 'Roles and permissions',
+        body: [
+          'Owner has full access and is the only role that can manage billing and plans, or grant and revoke Admin access.',
+          'Admin can manage workspace settings, team members, programs, musicians, assignments, and the music library, but cannot access billing or modify the Owner or other Admins.',
+          'Director and Assistant manage musicians, programs, seasons, intake forms, exports, and assignments, without access to team management or billing.',
+          'Librarian manages the music library and part PDFs only, with no access to assignments, team management, or billing.',
+          'Viewer has read-only access.',
+        ],
+      },
+      {
+        heading: 'Inviting members',
+        body: [
+          'Owners and Admins can send invitations by entering an email address and choosing a role (Admin, Director, Assistant, Librarian, or Viewer).',
+          'The Owner role cannot be invited or granted.',
+        ],
+      },
+      {
+        heading: 'Managing members and invites',
+        body: [
+          'Change a member\u2019s role using the dropdown next to their name, remove a member from the workspace, or revoke a pending invitation before it is accepted.',
+          'Nobody can change or remove the workspace Owner, and Admins cannot change or remove other Admins.',
+        ],
+      },
+      {
+        heading: 'Seat limits',
+        body: [
+          'A membership only counts against your plan\u2019s seat limit when that person is also registered as a musician in the workspace.',
+          'Staff-only accounts (such as an Assistant, Librarian, or Admin who is not a musician) do not consume seats.',
+        ],
+      },
+    ],
+  },
   billing: {
     title: 'Plan',
     summary: 'Your plan sets how many songs, parts and musicians your workspace can have.',
@@ -243,7 +284,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
   },
   'sign-in': {
     title: 'Signing in',
-    summary: 'Directors and admins sign in here. Musicians use the link in their email instead.',
+    summary: 'Directors, admins, assistants, and librarians sign in here. Musicians use the link in their email instead.',
     sections: [
       {
         heading: 'Your workspace address',

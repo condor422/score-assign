@@ -261,7 +261,10 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { session } = useSession();
-  const isDirector = Boolean(session?.user.role && session.user.role !== 'viewer');
+  const role = session?.user.role;
+  const isDirector = Boolean(role && ['owner', 'admin', 'director', 'assistant'].includes(role));
+  const canViewFiles = Boolean(role && role !== 'viewer');
+  const canManageLibrary = Boolean(role && ['owner', 'admin', 'librarian'].includes(role));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -450,11 +453,11 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
               </DndContext>
             </div>
           )}
-          {song.librarySongId && isDirector ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
+          {song.librarySongId && canViewFiles ? <SongFiles librarySongId={song.librarySongId} parts={parts} /> : null}
           {notice ? <p className="mt-3 text-sm text-emerald-700">{notice}</p> : null}
-          {isDirector ? (
+          {isDirector || canManageLibrary ? (
             <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3">
-              {song.librarySongId ? (
+              {song.librarySongId && canManageLibrary ? (
                 <button
                   type="button"
                   className="btn-secondary"
@@ -465,13 +468,15 @@ export function SongCard({ programId, song, parts, instruments, groups, expanded
                   Save parts to library
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-                onClick={() => setConfirmRemove(true)}
-              >
-                Remove from program
-              </button>
+              {isDirector ? (
+                <button
+                  type="button"
+                  className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                  onClick={() => setConfirmRemove(true)}
+                >
+                  Remove from program
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

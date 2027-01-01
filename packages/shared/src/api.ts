@@ -3,10 +3,10 @@ import {
   difficultySchema,
   emailSchema,
   experienceLevelSchema,
+  invitableRoleSchema,
   paidPlanKeySchema,
   phoneSchema,
   slugSchema,
-  tenantRoleSchema,
 } from './domain.js';
 import { doublingSplitSchema, instrumentPreferenceSchema } from './intake.js';
 
@@ -54,7 +54,11 @@ export const loginSchema = z.object({
 
 export const inviteSchema = z.object({
   email: emailSchema,
-  role: tenantRoleSchema,
+  role: invitableRoleSchema,
+});
+
+export const updateMemberRoleSchema = z.object({
+  role: invitableRoleSchema,
 });
 
 export const acceptInviteSchema = z.object({

@@ -248,9 +248,11 @@ export function ProfilePage(): JSX.Element {
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h2 className="text-base font-semibold">Workspace &amp; Plan</h2>
-          <Link to="/billing" className="text-sm font-medium text-teal hover:underline">
-            Manage plan
-          </Link>
+          {session?.user.role === 'owner' ? (
+            <Link to="/billing" className="text-sm font-medium text-teal hover:underline">
+              Manage plan
+            </Link>
+          ) : null}
         </div>
 
         <dl className="grid gap-3 text-sm sm:grid-cols-2">

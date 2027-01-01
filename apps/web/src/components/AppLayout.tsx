@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
+import { roleLabels } from '@score-assign/shared';
 import { useSession } from '../auth/SessionContext';
 import type { HelpTopic } from '../lib/help';
 import { HelpButton } from './HelpButton';
@@ -21,6 +22,7 @@ const topicByPath: Record<string, HelpTopic> = {
   '/musicians': 'musicians',
   '/assignments': 'assignments',
   '/form': 'form',
+  '/team': 'team',
   '/billing': 'billing',
   '/profile': 'profile',
   '/admin': 'admin',
@@ -29,9 +31,14 @@ const topicByPath: Record<string, HelpTopic> = {
 export function AppLayout(): JSX.Element {
   const { session, signOut } = useSession();
   const { pathname } = useLocation();
-  const navItems = session?.user.isPlatformAdmin
-    ? [...baseNavItems, { to: '/admin', label: 'Admin' }]
-    : baseNavItems;
+  const role = session?.user.role;
+  const isOwner = role === 'owner';
+  const canManageTeam = role === 'owner' || role === 'admin';
+  const navItems = [
+    ...baseNavItems.filter((item) => item.to !== '/billing' || isOwner),
+    ...(canManageTeam ? [{ to: '/team', label: 'Team' }] : []),
+    ...(session?.user.isPlatformAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
+  ];
 
   return (
     <div className="min-h-screen">
@@ -42,7 +49,7 @@ export function AppLayout(): JSX.Element {
             <div className="border-l border-gold/40 pl-4">
               <p className="text-sm font-semibold">{session?.tenant.name}</p>
               <p className="text-xs text-champagne/80">
-                {session?.tenant.slug}.scoreassign.com · {session?.user.role}
+                {session?.tenant.slug}.scoreassign.com · {role ? roleLabels[role] : ''}
               </p>
             </div>
           </div>

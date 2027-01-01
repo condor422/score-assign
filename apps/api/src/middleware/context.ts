@@ -54,6 +54,18 @@ export function requireRole(minimum: TenantRole) {
   };
 }
 
+/** Checks explicit role membership rather than rank ladder, for non-contiguous scopes. */
+export function requireAnyRole(...roles: TenantRole[]) {
+  const allowed = new Set<TenantRole>(roles);
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) return next(unauthorized());
+    if (!allowed.has(req.auth.role)) {
+      return next(forbidden(`Requires one of: ${roles.join(', ')}`));
+    }
+    next();
+  };
+}
+
 export function requirePlatformAdmin(req: Request, _res: Response, next: NextFunction): void {
   if (!req.auth?.isPlatformAdmin) return next(forbidden('Platform administrators only'));
   next();
