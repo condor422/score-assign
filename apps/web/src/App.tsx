@@ -6,6 +6,7 @@ import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ProgramPage } from './pages/ProgramPage';
+import { LibraryPage } from './pages/LibraryPage';
 import { MusiciansPage } from './pages/MusiciansPage';
 import { AssignmentBoardPage } from './pages/AssignmentBoardPage';
 import { FormBuilderPage } from './pages/FormBuilderPage';
@@ -66,6 +67,7 @@ export function App(): JSX.Element {
         <Route element={<AppLayout />} path="/">
           <Route index element={<DashboardPage />} />
           <Route path="program" element={<ProgramPage />} />
+          <Route path="library" element={<LibraryPage />} />
           <Route path="musicians" element={<MusiciansPage />} />
           <Route path="assignments" element={<AssignmentBoardPage />} />
           <Route path="form" element={<FormBuilderPage />} />

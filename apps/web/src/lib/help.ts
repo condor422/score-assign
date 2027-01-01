@@ -1,6 +1,7 @@
 export type HelpTopic =
   | 'overview'
   | 'program'
+  | 'library'
   | 'musicians'
   | 'assignments'
   | 'form'
@@ -97,6 +98,26 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
           'Click a song card to open its part list. Drag a row by its handle to change the order; the new order saves straight away.',
           'Use the pencil to edit a part in its row, the trash can to delete it, or the "Go to Assignments" icon in the Actions column to jump straight to that part on the Assignments board. Deleting a part also removes anyone assigned to it.',
           'Players shows how many people the part needs, with the assigned names underneath.',
+        ],
+      },
+    ],
+  },
+  library: {
+    title: 'Music Library',
+    summary: 'Master catalog of songs, saved part templates, and part PDFs shared across every program.',
+    sections: [
+      {
+        heading: 'Managing songs',
+        body: [
+          'Owners, Admins, and Librarians can add new library songs, edit titles, composers, arrangers, and notes, and delete unused songs. Other signed-in roles can browse the catalog read-only.',
+          'A song cannot be deleted from the library while it is still used in a program. Remove it from each program first, then delete the library entry.',
+        ],
+      },
+      {
+        heading: 'Saved parts and PDFs',
+        body: [
+          'Expand a song card to add or remove saved parts. Whenever someone adds that song to a program from the library, those saved parts are copied into the program automatically.',
+          'Upload part PDFs tagged with an instrument and part number under "Part PDFs". PDFs are stored on the library song so every program using it shares the same files and attaches them when emailing parts.',
         ],
       },
     ],

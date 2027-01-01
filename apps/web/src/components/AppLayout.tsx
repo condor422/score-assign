@@ -10,6 +10,7 @@ import { TrialBanner } from './TrialBanner';
 const baseNavItems = [
   { to: '/', label: 'Overview' },
   { to: '/program', label: 'Program' },
+  { to: '/library', label: 'Library' },
   { to: '/musicians', label: 'Musicians' },
   { to: '/assignments', label: 'Assignments' },
   { to: '/form', label: 'Intake form' },
@@ -19,6 +20,7 @@ const baseNavItems = [
 
 const topicByPath: Record<string, HelpTopic> = {
   '/program': 'program',
+  '/library': 'library',
   '/musicians': 'musicians',
   '/assignments': 'assignments',
   '/form': 'form',

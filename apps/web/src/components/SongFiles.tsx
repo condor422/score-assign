@@ -4,10 +4,12 @@ import { ApiError, api, apiBlob, apiUpload } from '../lib/api';
 import type { BoardPart, SongFile } from '../lib/types';
 import { TrashIcon } from './Icons';
 
+export type SongFilePartTag = Pick<BoardPart, 'id' | 'instrumentId' | 'instrumentName' | 'partNumber' | 'partLabel'>;
+
 interface Props {
   librarySongId: string;
-  /** This program's parts; PDFs are tagged with one of them. */
-  parts: BoardPart[];
+  /** Parts to tag PDFs with. */
+  parts: SongFilePartTag[];
   /** Whether the current user can upload or delete part PDFs. */
   canEdit?: boolean;
 }

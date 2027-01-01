@@ -114,6 +114,8 @@ export interface LibrarySong {
   id: string;
   title: string;
   composer: string | null;
+  arranger: string | null;
+  notes: string | null;
   parts: LibraryPart[];
   /** Number of programs using this song. */
   usedBy: number;
