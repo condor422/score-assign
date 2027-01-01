@@ -894,6 +894,9 @@ export function AssignmentBoardPage(): JSX.Element {
       {board.data && rosterGridOpen ? (
         <RosterGrid
           roster={board.data.roster}
+          musicians={musicians.data ?? []}
+          instruments={board.data.instruments}
+          programGroupIds={program?.groupIds ?? []}
           parts={board.data.parts}
           onClose={handleCloseRosterGrid}
         />
