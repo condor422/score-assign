@@ -9,6 +9,7 @@ export interface EmailAttachment {
 
 export interface EmailMessage {
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
   attachments?: EmailAttachment[];
@@ -52,6 +53,7 @@ export class SendGridEmailProvider implements EmailProvider {
       body: JSON.stringify({
         personalizations: [{ to: [{ email: message.to }] }],
         from: { email: config.EMAIL_FROM },
+        ...(message.replyTo ? { reply_to: { email: message.replyTo } } : {}),
         subject: message.subject,
         content: [{ type: 'text/plain', value: message.text }],
         ...(attachments.length > 0
@@ -199,6 +201,7 @@ export function contactEmail(params: {
 }): EmailMessage {
   return {
     to: params.to,
+    replyTo: params.email,
     subject: `[ScoreAssign Contact] ${params.subject}`,
     text:
       `From: ${params.name} <${params.email}>\n` +

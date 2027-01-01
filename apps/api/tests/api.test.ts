@@ -20,6 +20,7 @@ interface Session {
 
 interface SentEmail {
   to: string;
+  replyTo?: string;
   subject: string;
   text: string;
 }
@@ -3174,6 +3175,7 @@ describe('tenant admin and scoped roles (Assistant & Librarian)', () => {
     expect(emails).toHaveLength(1);
     expect(emails[0]).toMatchObject({
       to: 'info@scoreassign.com',
+      replyTo: 'jane@contact-co.example.org',
       subject: '[ScoreAssign Contact] Need help with parts',
     });
     expect(emails[0]!.text).toContain('Jane Doe');
