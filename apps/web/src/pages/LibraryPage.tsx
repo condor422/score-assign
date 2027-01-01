@@ -27,7 +27,7 @@ interface LibrarySongCardProps {
   canManageLibrary: boolean;
   canViewFiles: boolean;
   onToggle(): void;
-  onChanged(): void;
+  onChanged(): Promise<void>;
 }
 
 function LibrarySongCard({
@@ -101,9 +101,9 @@ function LibrarySongCard({
           notes: meta.notes.trim() || null,
         },
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setError(null);
-      onChanged();
+      await onChanged();
     },
     onError: fail,
   });
@@ -114,19 +114,19 @@ function LibrarySongCard({
         method: 'PATCH',
         body: { parts },
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setError(null);
-      onChanged();
+      await onChanged();
     },
     onError: fail,
   });
 
   const deleteSong = useMutation({
     mutationFn: () => api(`/library/songs/${song.id}`, { method: 'DELETE' }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setConfirmDelete(false);
       setError(null);
-      onChanged();
+      await onChanged();
     },
     onError: (caught) => {
       setConfirmDelete(false);
@@ -632,7 +632,7 @@ export function LibraryPage(): JSX.Element {
               canManageLibrary={canManageLibrary}
               canViewFiles={canViewFiles}
               onToggle={() => setExpandedId((id) => (id === song.id ? null : song.id))}
-              onChanged={() => void queryClient.invalidateQueries({ queryKey: ['library-songs'] })}
+              onChanged={() => queryClient.invalidateQueries({ queryKey: ['library-songs'] })}
             />
           ))}
         </div>
