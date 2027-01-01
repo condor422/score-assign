@@ -108,6 +108,7 @@ export interface LibraryPart {
   difficulty: 'easier' | 'moderate' | 'challenging';
   minPlayers: number;
   maxPlayers: number;
+  notes?: string | null;
 }
 
 export interface LibrarySong {

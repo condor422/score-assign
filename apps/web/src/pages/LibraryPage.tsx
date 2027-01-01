@@ -147,6 +147,7 @@ function LibrarySongCard({
       difficulty: p.difficulty,
       minPlayers: p.minPlayers,
       maxPlayers: p.maxPlayers,
+      notes: p.notes ?? null,
     }));
     saveParts.mutate([
       ...existing,
@@ -156,6 +157,7 @@ function LibrarySongCard({
         difficulty: partForm.difficulty,
         minPlayers: partForm.minPlayers,
         maxPlayers: partForm.maxPlayers,
+        notes: null,
       },
     ]);
   }
@@ -169,6 +171,7 @@ function LibrarySongCard({
         difficulty: p.difficulty,
         minPlayers: p.minPlayers,
         maxPlayers: p.maxPlayers,
+        notes: p.notes ?? null,
       }));
     saveParts.mutate(next);
   }
