@@ -90,6 +90,7 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'A part is one instrument line in one song, such as C Flute 1st. "Add parts" creates 1st, 2nd, 3rd\u2026 for an instrument in one step.',
           'Min and max players set how many people share the part. Each part can have its own range.',
+          '"Available by instrument" in the Add parts form shows how many active roster musicians will play each workspace instrument for the program\u2019s groups, so you can see player availability while entering parts.',
         ],
       },
       {
