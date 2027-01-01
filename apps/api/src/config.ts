@@ -32,6 +32,7 @@ const schema = z.object({
   // "log" writes emails to stdout; "sendgrid" sends them (falls back to log without a key).
   EMAIL_PROVIDER: z.enum(['log', 'sendgrid']).default('log'),
   EMAIL_FROM: z.string().default('no-reply@scoreassign.com'),
+  SUPPORT_EMAIL: z.string().default('info@scoreassign.com'),
   SENDGRID_API_KEY: z.string().default(''),
   // Part PDFs above this total are linked from the musician portal instead of attached
   // (SendGrid caps a message at 30 MB after base64 encoding).

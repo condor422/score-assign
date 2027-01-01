@@ -13,6 +13,7 @@ import { FormBuilderPage } from './pages/FormBuilderPage';
 import { BillingPage } from './pages/BillingPage';
 import { TeamPage } from './pages/TeamPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ContactPage } from './pages/ContactPage';
 import { AdminPage } from './pages/AdminPage';
 import { PublicIntakePage } from './pages/PublicIntakePage';
 import { MusicianPortalPage } from './pages/MusicianPortalPage';
@@ -83,6 +84,7 @@ export function App(): JSX.Element {
           ) : null}
           {session.user.role === 'owner' ? <Route path="billing" element={<BillingPage />} /> : null}
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="contact" element={<ContactPage />} />
           {session.user.isPlatformAdmin ? <Route path="admin" element={<AdminPage />} /> : null}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

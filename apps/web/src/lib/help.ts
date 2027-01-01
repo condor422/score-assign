@@ -8,6 +8,7 @@ export type HelpTopic =
   | 'team'
   | 'billing'
   | 'profile'
+  | 'contact'
   | 'sign-in'
   | 'sign-up'
   | 'intake'
@@ -438,6 +439,18 @@ export const helpContent: Record<HelpTopic, HelpEntry> = {
         body: [
           'Create new codes for students, teachers, 501(c)(3) non-profits or promotions, choosing a percent or fixed amount off and which plans they apply to.',
           'Edit an existing code in place or toggle it inactive to stop new redemptions without deleting past records.',
+        ],
+      },
+    ],
+  },
+  contact: {
+    title: 'Contact us',
+    summary: 'Send a support question, issue report, or suggestion directly to the ScoreAssign team.',
+    sections: [
+      {
+        heading: 'Sending a message',
+        body: [
+          'Your name and email are prefilled from your account, and your workspace is included automatically so we can help faster.',
         ],
       },
     ],

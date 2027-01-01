@@ -187,3 +187,23 @@ export function assignmentNoticeEmail(params: {
     ...(attached.length > 0 ? { attachments: attached } : {}),
   };
 }
+
+export function contactEmail(params: {
+  to: string;
+  name: string;
+  email: string;
+  tenantName: string;
+  tenantSlug: string;
+  subject: string;
+  message: string;
+}): EmailMessage {
+  return {
+    to: params.to,
+    subject: `[ScoreAssign Contact] ${params.subject}`,
+    text:
+      `From: ${params.name} <${params.email}>\n` +
+      `Workspace: ${params.tenantName} (${params.tenantSlug})\n` +
+      `Subject: ${params.subject}\n\n` +
+      `${params.message}\n`,
+  };
+}
